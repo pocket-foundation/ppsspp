@@ -229,6 +229,7 @@ public:
 	int stride;
 	int stride1 = 0;
 	int semanticsMask_ = 0;
+	int stream1Mask_ = 0;  // the part of it that is in stream 1
 };
 
 enum class GLRRunType {
@@ -398,6 +399,8 @@ public:
 		step.create_input_layout.inputLayout->stride1 = stride1;
 		for (auto &iter : step.create_input_layout.inputLayout->entries) {
 			step.create_input_layout.inputLayout->semanticsMask_ |= 1 << iter.location;
+			if (iter.stream == 1)
+				step.create_input_layout.inputLayout->stream1Mask_ |= 1 << iter.location;
 		}
 		return step.create_input_layout.inputLayout;
 	}
@@ -835,7 +838,7 @@ public:
 		curRenderStep_->render.numDraws++;
 	}
 
-	// vertexBuffer1 is for the input layout's stream 1 entries, if it has any.
+	// vertexBuffer1 is for the input layout's stream 1 entries, if it has any. Without one they are zero.
 	void Draw(GLRInputLayout *inputLayout, GLRBuffer *vertexBuffer, uint32_t vertexOffset, GLenum mode, int first, int count, GLRBuffer *vertexBuffer1 = nullptr, uint32_t vertexOffset1 = 0) {
 		_dbg_assert_(vertexBuffer && curRenderStep_ && curRenderStep_->stepType == GLRStepType::RENDER);
 		GLRRenderData &data = curRenderStep_->commands.push_uninitialized();

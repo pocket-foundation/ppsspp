@@ -92,11 +92,6 @@ void DrawEngineGLES::InitDeviceObjects() {
 	entries.push_back({ ATTR_COLOR1, 3, GL_UNSIGNED_BYTE, GL_TRUE, offsetof(TransformedVertex, color1_32) });
 	entries.push_back({ ATTR_NORMAL, 1, GL_FLOAT, GL_FALSE, offsetof(TransformedVertex, fog) });
 	softwareInputLayout_ = render_->CreateInputLayout(entries, stride);
-
-	const size_t zeroSize = VERTEX_BUFFER_MAX * 8;
-	zeroCpuLitStream_ = render_->CreateBuffer(GL_ARRAY_BUFFER, zeroSize, GL_STATIC_DRAW);
-	uint8_t *zeroes = new uint8_t[zeroSize]();
-	render_->BufferSubdata(zeroCpuLitStream_, 0, zeroSize, zeroes);
 }
 
 void DrawEngineGLES::DestroyDeviceObjects() {
@@ -122,9 +117,6 @@ void DrawEngineGLES::DestroyDeviceObjects() {
 	if (softwareInputLayout_)
 		render_->DeleteInputLayout(softwareInputLayout_);
 	softwareInputLayout_ = nullptr;
-	if (zeroCpuLitStream_)
-		render_->DeleteBuffer(zeroCpuLitStream_);
-	zeroCpuLitStream_ = nullptr;
 
 	ClearInputLayoutMap();
 }
@@ -391,8 +383,6 @@ void DrawEngineGLES::Flush() {
 				const uint32_t size = cpuClip.numVerts * 8;
 				u8 *dest = (u8 *)frameData.pushVertex->Allocate(size, 4, &cpuLitBuffer, &cpuLitOffset);
 				memcpy(dest, cpuClip.cpuLitStream, size);
-			} else {
-				cpuLitBuffer = zeroCpuLitStream_;
 			}
 		}
 		if (useElements) {

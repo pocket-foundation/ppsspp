@@ -928,6 +928,7 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 	GLenum frontFace = (GLenum)-1;
 	GLenum cullFace = (GLenum)-1;
 	GLRTexture *curTex[MAX_GL_TEXTURE_SLOTS]{};
+	int zeroAttrs = 0;  // the attributes whose constant value was set to zero in this pass
 
 	GLRViewport viewport = {
 		-1000000000.0f,
@@ -1289,12 +1290,23 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 		case GLRRenderCommand::DRAW:
 		{
 			GLRInputLayout *layout = c.draw.inputLayout;
-			if (attrMask != layout->semanticsMask_) {
-				EnableDisableVertexArrays(attrMask, layout->semanticsMask_);
-				attrMask = layout->semanticsMask_;
+			// Without a second buffer the attributes from there are zero for all vertices: no array for them.
+			const bool stream1 = layout->stride1 && c.draw.vertexBuffer1;
+			const int arrays = stream1 ? layout->semanticsMask_ : layout->semanticsMask_ & ~layout->stream1Mask_;
+			if (attrMask != arrays) {
+				EnableDisableVertexArrays(attrMask, arrays);
+				attrMask = arrays;
+			}
+			if (!stream1 && (layout->stream1Mask_ & ~zeroAttrs)) {
+				for (const auto &entry : layout->entries) {
+					if (entry.stream == 1) {
+						glVertexAttrib4f(entry.location, 0.0f, 0.0f, 0.0f, 0.0f);
+					}
+				}
+				zeroAttrs |= layout->stream1Mask_;
 			}
 			// Stream 1 first, so stream 0 is left bound.
-			if (layout->stride1) {
+			if (stream1) {
 				_dbg_assert_(c.draw.vertexBuffer1 && !c.draw.vertexBuffer1->Mapped());
 				GLuint buf1 = c.draw.vertexBuffer1->buffer_;
 				if (buf1 != curArrayBuffer) {

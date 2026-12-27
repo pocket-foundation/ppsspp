@@ -1224,6 +1224,7 @@ public:
 	GLuint usage_;
 
 	size_t totalSize_;
+	std::vector<uint8_t> contents_;  // what UpdateBuffer has put in, from the start on
 };
 
 Buffer *OpenGLContext::CreateBuffer(size_t size, uint32_t usageFlags) {
@@ -1235,6 +1236,16 @@ void OpenGLContext::UpdateBuffer(Buffer *buffer, const uint8_t *data, size_t off
 
 	if (size + offset > buf->totalSize_) {
 		Crash();
+	}
+
+	// The same again, as with the quad that shows the picture: writing to a buffer that the GPU still reads for
+	// the last frame makes drivers wait for it (PowerVR: 0.3 ms).
+	if (offset + size <= buf->contents_.size() && !memcmp(&buf->contents_[offset], data, size)) {
+		return;
+	}
+	if (offset <= buf->contents_.size()) {
+		buf->contents_.resize(std::max(buf->contents_.size(), offset + size));
+		memcpy(&buf->contents_[offset], data, size);
 	}
 
 	uint8_t *dataCopy = new uint8_t[size];
