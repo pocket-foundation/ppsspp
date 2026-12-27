@@ -312,6 +312,13 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 		}
 
 		bool genMips = plan.levelsToCreate > plan.levelsToLoad;
+		// For GPUs with little memory bandwidth: far away, a texture without smaller levels has the GPU read all of
+		// it for a few pixels. Large ones are pictures and video, and what is drawn in 2D stays sharp.
+		if (g_Config.bTexGenerateMipmaps && !genMips && !gstate.isModeThrough() && plan.levelsToLoad == 1 && !plan.doReplace && tw <= 256 && th <= 256 &&
+			gl_extensions.GLES3 && !plan.decodeToClut8) {
+			entry->textureName->madeMips = true;
+			genMips = true;
+		}
 
 		render_->FinalizeTexture(entry->textureName, plan.levelsToLoad, genMips);
 	} else {

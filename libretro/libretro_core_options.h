@@ -619,6 +619,16 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "disabled"
    },
    {
+      "ppsspp_texture_mipmaps",
+      "Generate Mipmaps",
+      NULL,
+      "OpenGL ES only. Makes smaller versions of textures that have none, for what is far away: less shimmer, softer distance, and a lot faster on GPUs with little memory bandwidth. The PSP does not do this.",
+      NULL,
+      "video",
+      BOOL_OPTIONS,
+      "disabled"
+   },
+   {
       "ppsspp_texture_deposterize",
       "Texture Deposterize",
       NULL,

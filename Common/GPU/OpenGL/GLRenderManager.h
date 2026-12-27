@@ -48,6 +48,8 @@ public:
 	GLenum magFilter = 0xFFFF;
 	GLenum minFilter = 0xFFFF;
 	uint8_t numMips = 0;
+	bool madeMips = false;  // We made the smaller levels, the user of the texture doesn't know about them.
+	GLenum GLMinFilter(GLenum filter) const { return madeMips && filter == GL_LINEAR ? GL_LINEAR_MIPMAP_NEAREST : filter; }
 	float anisotropy = -100000.0f;
 	float minLod = -1000.0f;
 	float maxLod = 1000.0f;

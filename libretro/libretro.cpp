@@ -934,6 +934,10 @@ static void check_variables(CoreParameter &coreParam)
          g_Config.iTexScalingLevel = 5;
    }
 
+   var.key = "ppsspp_texture_mipmaps";
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+      g_Config.bTexGenerateMipmaps = strcmp(var.value, "disabled") != 0;
+
    var.key = "ppsspp_texture_deposterize";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {

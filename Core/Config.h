@@ -388,6 +388,7 @@ public:
 	int iTexScalingLevel; // 0 = auto, 1 = off, 2 = 2x, ..., 5 = 5x
 	int iTexScalingType; // 0 = xBRZ, 1 = Hybrid
 	bool bTexDeposterize;
+	bool bTexGenerateMipmaps = false;  // libretro only, not saved.
 	bool bTexHardwareScaling;
 	// In percent of normal speed. 0 means unlimited, and negative (not for analog) disabled.
 	int iAltSpeedPercent1;

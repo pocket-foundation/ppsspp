@@ -410,7 +410,7 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool dryRun)
 			glTexParameteri(tex->target, GL_TEXTURE_WRAP_S, tex->wrapS);
 			glTexParameteri(tex->target, GL_TEXTURE_WRAP_T, tex->wrapT);
 			glTexParameteri(tex->target, GL_TEXTURE_MAG_FILTER, tex->magFilter);
-			glTexParameteri(tex->target, GL_TEXTURE_MIN_FILTER, tex->minFilter);
+			glTexParameteri(tex->target, GL_TEXTURE_MIN_FILTER, tex->GLMinFilter(tex->minFilter));
 			if (step.texture_image.depth > 1) {
 				glTexParameteri(tex->target, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
 			}
@@ -1335,7 +1335,7 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 			}
 			CHECK_GL_ERROR_IF_DEBUG();
 			if (tex->minFilter != c.textureSampler.minFilter) {
-				glTexParameteri(tex->target, GL_TEXTURE_MIN_FILTER, c.textureSampler.minFilter);
+				glTexParameteri(tex->target, GL_TEXTURE_MIN_FILTER, tex->GLMinFilter(c.textureSampler.minFilter));
 				tex->minFilter = c.textureSampler.minFilter;
 			}
 			CHECK_GL_ERROR_IF_DEBUG();
