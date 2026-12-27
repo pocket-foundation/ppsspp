@@ -29,6 +29,7 @@
 
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeList.h"
+#include "GPU/GeThread.h"
 #include "Core/CoreTiming.h"
 #include "Core/Core.h"
 #include "Core/Instance.h"
@@ -505,7 +506,12 @@ void Advance(MIPSState *mips) {
 		Core_Break(BreakReason::RunUntilTime, mips->pc);
 	}
 
+	// The GE may be working on its own thread. Let it get past us, and take in what it raised.
+	GeThread::Advance(globalTimer);
+
 	ProcessEvents();
+
+	const int geSlice = GeThread::Advance(globalTimer);
 
 	if (!first) {
 		// This should never happen in PPSSPP.
@@ -518,6 +524,8 @@ void Advance(MIPSState *mips) {
 		int target = (int)(first->time - globalTimer);
 		if (target > MAX_SLICE_LENGTH)
 			target = MAX_SLICE_LENGTH;
+		if (target > geSlice)
+			target = geSlice;
 
 		const int diff = target - slicelength;
 		slicelength += diff;

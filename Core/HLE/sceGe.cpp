@@ -321,6 +321,8 @@ void __GeShutdown() {
 }
 
 bool __GeTriggerSync(GPUSyncType type, int id, u64 atTicks) {
+	if (GeThread::DeferSync(type, id, atTicks))
+		return true;
 	u64 userdata = (u64)id << 32 | (u64)type;
 	s64 future = atTicks - CoreTiming::GetTicks(currentMIPS);
 	if (type == GPU_SYNC_DRAW) {
@@ -348,6 +350,8 @@ void __GeCancelRaisedInterrupts(bool interruptRunning) {
 }
 
 bool __GeTriggerInterrupt(int listid, u32 pc, u64 atTicks) {
+	if (GeThread::DeferInterrupt(listid, pc, atTicks))
+		return true;
 	GeInterruptData intrdata;
 	intrdata.listid = listid;
 	intrdata.pc = pc;
@@ -400,6 +404,7 @@ bool __GeTriggerWait(GPUSyncType type, SceUID waitId) {
 
 // Some games spam this, like MediEvil.
 static u32 sceGeEdramGetAddr() {
+	GeThread::Drain();
 	u32 retVal = 0x04000000;
 	hleEatCycles(150);
 	return hleLogVerbose(Log::sceGe, retVal);
@@ -407,6 +412,7 @@ static u32 sceGeEdramGetAddr() {
 
 // TODO: Return a different value for the PS3 enhanced-emulator games?
 static u32 sceGeEdramGetSize() {
+	GeThread::Drain();
 	const u32 retVal = 0x00200000;
 	return hleLogVerbose(Log::sceGe, retVal);
 }
@@ -414,10 +420,12 @@ static u32 sceGeEdramGetSize() {
 // The calls a PSP-2000 and later switch to their 4MB of VRAM with. We have the PSP-1000's 2MB, and
 // answer as it does (gpu/ge/kernel/edramsize).
 static u32 sceGeEdramGetHwSize() {
+	GeThread::Drain();
 	return hleLogDebug(Log::sceGe, 0x00200000);
 }
 
 static int sceGeEdramSetSize(u32 size) {
+	GeThread::Drain();
 	if (size != 0x00200000)
 		return hleLogWarning(Log::sceGe, SCE_KERNEL_ERROR_INVALID_SIZE);
 	return hleLogDebug(Log::sceGe, 0);
@@ -464,6 +472,7 @@ u32 sceGeListEnQueueHead(MIPSState *mips, u32 listAddress, u32 stallAddress, int
 }
 
 static int sceGeListDeQueue(u32 listID) {
+	GeThread::Drain();
 	WARN_LOG(Log::sceGe, "sceGeListDeQueue(%08x)", listID);
 	int result = gpu->DequeueList(LIST_ID_MAGIC ^ listID);
 	hleReSchedule("dlist dequeued");
@@ -471,6 +480,7 @@ static int sceGeListDeQueue(u32 listID) {
 }
 
 static int sceGeListUpdateStallAddr(u32 displayListID, u32 stallAddress) {
+	GeThread::Drain();
 	// Advance() might cause an interrupt, so defer the Advance but do it ASAP.
 	// Final Fantasy Type-0 has a graphical artifact without this (timing issue.)
 	hleEatCycles(190);
@@ -487,12 +497,14 @@ static int sceGeListUpdateStallAddr(u32 displayListID, u32 stallAddress) {
 
 // 0 : wait for completion. 1:check and return
 int sceGeListSync(u32 displayListID, u32 mode) {
+	GeThread::Drain();
 	hleEatCycles(220);  // Fudged without measuring, copying sceGeContinue.
 	gstate_c.textureSyncTimeDomain++;
 	return hleLogDebug(Log::sceGe, gpu->ListSync(LIST_ID_MAGIC ^ displayListID, mode));
 }
 
 static u32 sceGeDrawSync(u32 mode) {
+	GeThread::Drain();
 	//wait/check entire drawing state
 	if (PSP_CoreParameter().compat.flags().DrawSyncEatCycles)
 		hleEatCycles(500000); //HACK(?) : Potential fix for Crash Tag Team Racing and a few Gundam games
@@ -512,6 +524,7 @@ static u32 sceGeDrawSync(u32 mode) {
 }
 
 static int sceGeContinue() {
+	GeThread::Drain();
 	bool runList;
 	int ret = gpu->Continue(&runList);
 	if (runList) {
@@ -523,6 +536,7 @@ static int sceGeContinue() {
 }
 
 static int sceGeBreak(u32 mode, u32 unknownPtr) {
+	GeThread::Drain();
 	if (mode > 1) {
 		return hleLogWarning(Log::sceGe, SCE_KERNEL_ERROR_INVALID_MODE, "invalid mode");
 	}
@@ -544,6 +558,7 @@ static int sceGeBreak(u32 mode, u32 unknownPtr) {
 }
 
 static u32 sceGeSetCallback(u32 structAddr) {
+	GeThread::Drain();
 	int cbID = -1;
 	for (size_t i = 0; i < ARRAY_SIZE(ge_used_callbacks); ++i) {
 		if (!ge_used_callbacks[i]) {
@@ -580,6 +595,7 @@ static u32 sceGeSetCallback(u32 structAddr) {
 }
 
 static int sceGeUnsetCallback(u32 cbID) {
+	GeThread::Drain();
 	if (cbID >= ARRAY_SIZE(ge_used_callbacks)) {
 		return hleLogWarning(Log::sceGe, SCE_KERNEL_ERROR_INVALID_ID, "invalid callback id");
 	}
@@ -631,6 +647,7 @@ u32 sceGeRestoreContext(u32 ctxAddr) {
 }
 
 static int sceGeGetMtx(int type, u32 matrixPtr) {
+	GeThread::Drain();
 	int size = type == GE_MTX_PROJECTION ? 16 : 12;
 	if (!Memory::IsValidRange(matrixPtr, size * sizeof(float))) {
 		return hleLogError(Log::sceGe, -1, "bad matrix ptr");
@@ -646,6 +663,7 @@ static int sceGeGetMtx(int type, u32 matrixPtr) {
 }
 
 static u32 sceGeGetCmd(int cmd) {
+	GeThread::Drain();
 	if (cmd >= 0 && cmd < (int)ARRAY_SIZE(gstate.cmdmem)) {
 		// Does not mask away the high bits.  But matrix regs don't read back.
 		u32 val = gstate.cmdmem[cmd];
@@ -678,10 +696,12 @@ static u32 sceGeGetCmd(int cmd) {
 }
 
 static int sceGeGetStack(int index, u32 stackPtr) {
+	GeThread::Drain();
 	return hleLogWarning(Log::sceGe, gpu->GetStack(index, stackPtr));
 }
 
 static u32 sceGeEdramSetAddrTranslation(u32 new_size) {
+	GeThread::Drain();
 	bool outsideRange = new_size != 0 && (new_size < 0x200 || new_size > 0x1000);
 	bool notPowerOfTwo = (new_size & (new_size - 1)) != 0;
 	if (outsideRange || notPowerOfTwo) {

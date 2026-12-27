@@ -121,6 +121,8 @@ public:
 	virtual void PreExecuteOp(u32 op, u32 diff) {}
 
 	DLResult ProcessDLQueue();
+	// What it does, on whichever thread.
+	DLResult RunDLQueue(u64 startTicks);
 
 	u32 UpdateStall(int listid, u32 newstall, bool *runList);
 	u32 EnqueueList(u32 listpc, u32 stall, int subIntrBase, PSPPointer<PspGeListArgs> args, bool head, bool *runList);

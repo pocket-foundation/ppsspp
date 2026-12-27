@@ -42,7 +42,7 @@
 #endif
 
 GPUStatistics gpuStats;
-GPUCommon *gpu;
+GPUHandle gpu;
 
 #ifdef USE_CRT_DBG
 #undef new
@@ -104,7 +104,8 @@ bool GPU_Init(GPUCore gpuCore, GraphicsContext *ctx, Draw::DrawContext *draw) {
 
 void GPU_Shutdown() {
 	GPUStepping::Reset();
-	delete gpu;
+	GeThread::Shutdown();
+	delete (GPUCommon *)gpu;
 	gpu = nullptr;
 }
 

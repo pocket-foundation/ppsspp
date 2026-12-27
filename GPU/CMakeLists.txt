@@ -177,6 +177,8 @@ set(GPU_SOURCES
 	GeDisasm.h
 	GPU.cpp
 	GPU.h
+	GeThread.cpp
+	GeThread.h
 	GPUCommon.cpp
 	GPUCommon.h
 	GPUCommonHW.cpp

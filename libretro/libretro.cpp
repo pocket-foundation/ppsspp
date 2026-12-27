@@ -934,6 +934,10 @@ static void check_variables(CoreParameter &coreParam)
          g_Config.iTexScalingLevel = 5;
    }
 
+   var.key = "ppsspp_ge_thread";
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+      g_Config.iGeThread = !strcmp(var.value, "disabled") ? 0 : !strcmp(var.value, "enabled") ? 2 : 1;
+
    var.key = "ppsspp_texture_mipmaps";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
       g_Config.bTexGenerateMipmaps = strcmp(var.value, "disabled") != 0;
@@ -1438,7 +1442,7 @@ void Libretro::GetFrameSize(unsigned *width, unsigned *height)
 	}
    DSStretch stretch = DSStretch::Off;
    if (gpu && PSP_CoreParameter().gpuCore == GPUCORE_SOFTWARE)
-      stretch = static_cast<SoftGPU *>(gpu)->PresentedDarkStalkersNative();
+      stretch = static_cast<SoftGPU *>((GPUCommon *)gpu)->PresentedDarkStalkersNative();
 
    if (stretch != presentedDSStretch)
    {

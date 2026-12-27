@@ -387,6 +387,21 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "enabled"
    },
    {
+      "ppsspp_ge_thread",
+      "Graphics Lists on Another Thread",
+      NULL,
+      "Lets the game's code and its graphics lists run at the same time, as on a PSP. 'auto' starts it when a game can't keep its speed. Turn it off if a game shows glitches or hangs.",
+      NULL,
+      "video",
+      {
+         { "auto",     NULL },
+         { "enabled",  NULL },
+         { "disabled", NULL },
+         { NULL, NULL },
+      },
+      "auto"
+   },
+   {
       "ppsspp_frameskip",
       "Frameskip",
       NULL,

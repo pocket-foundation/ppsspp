@@ -360,6 +360,7 @@ public:
 
 	int iFrameSkip;
 	bool bAutoFrameSkip;
+	int iGeThread = 0;  // 0 = off, 1 = when a game is slow, 2 = on. libretro only, not saved. See GeThread.h.
 
 	int iWindowX;
 	int iWindowY;

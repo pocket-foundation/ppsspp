@@ -906,6 +906,7 @@ void GPUCommon::UpdatePC(u32 currentPC, u32 newPC) {
 	u32 executed = (currentPC - cycleLastPC) / 4;
 	cyclesExecuted += 2 * executed;
 	cycleLastPC = newPC;
+	GeThread::Publish(startingTicks + cyclesExecuted);
 
 	// Exit the runloop and recalculate things.  This happens a lot in some games.
 	if (currentList)
@@ -967,8 +968,23 @@ inline void GPUCommon::UpdateState(GPURunState state) {
 
 // This is now called when coreState == CORE_RUNNING_GE, in addition to from the various sceGe commands.
 DLResult GPUCommon::ProcessDLQueue() {
+	const u64 startTicks = CoreTiming::GetTicks(currentMIPS);
+	GeThread::Update();
+	if (GeThread::Enabled() && !dlQueue.empty()) {
+		// A list with a stall address comes in small pieces, not worth handing over.
+		const DisplayList &list = dls[dlQueue.front()];
+		if (list.stall == 0 && list.state != PSP_GE_DL_STATE_PAUSED && !list.pendingInterrupt &&
+			!resumingFromDebugBreak_ && !ShouldSplitOverGe() && !recorder_.IsActivePending() && !__DisplayLimitTo30FPS()) {
+			GeThread::Start(this, startTicks);
+			return DLResult::Done;
+		}
+	}
+	return RunDLQueue(startTicks);
+}
+
+DLResult GPUCommon::RunDLQueue(u64 startTicks) {
 	if (!resumingFromDebugBreak_) {
-		startingTicks = CoreTiming::GetTicks(currentMIPS);
+		startingTicks = startTicks;
 		cyclesExecuted = 0;
 
 		// Still busy with earlier work (e.g. the part of a list before its stall address): run the

@@ -22,6 +22,8 @@
 #include <cstring>
 #include <cstdint>
 
+#include "GPU/GeThread.h"
+
 enum GPUCore : int;
 
 // A rectangle in pixels, x2/y2 exclusive. Empty when x1 >= x2 or y1 >= y2.
@@ -201,8 +203,20 @@ struct GPUStatistics {
 };
 
 extern GPUStatistics gpuStats;
-extern GPUCommon *gpu;
-extern GPUCommon *gpu;
+
+// The GPU as the rest of the emulator sees it: using it waits for the list that may be running on
+// the GE thread (GeThread.h). On that thread it doesn't.
+class GPUHandle {
+public:
+	GPUCommon *operator->() const { GeThread::Drain(); return gpu_; }
+	operator GPUCommon *() const { GeThread::Drain(); return gpu_; }
+	explicit operator bool() const { return gpu_ != nullptr; }
+	bool operator!() const { return gpu_ == nullptr; }
+	GPUHandle &operator=(GPUCommon *gpu) { GeThread::Drain(); gpu_ = gpu; return *this; }
+private:
+	GPUCommon *gpu_ = nullptr;
+};
+extern GPUHandle gpu;
 
 namespace Draw {
 	class DrawContext;

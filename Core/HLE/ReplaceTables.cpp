@@ -139,7 +139,7 @@ static int Replace_memcpy(MIPSState *mips) {
 			skip = gpu->PerformMemoryCopy(destPtr, srcPtr, bytes);
 		}
 	}
-	gpu->NotifyVideoCopy(destPtr, srcPtr, bytes);
+	GeThread::NotifyVideoCopy(destPtr, srcPtr, bytes);
 	if (!skip && bytes != 0 && !MMIO::Copy(mips, destPtr, srcPtr, bytes)) {
 		u8 *dst = Memory::GetPointerWriteRangeOrException(destPtr, bytes);
 		const u8 *src = Memory::GetPointerRangeOrException(srcPtr, bytes);
@@ -202,7 +202,7 @@ static int Replace_memcpy_jak(MIPSState *mips) {
 			skip = gpu->PerformMemoryCopy(destPtr, srcPtr, bytes);
 		}
 	}
-	gpu->NotifyVideoCopy(destPtr, srcPtr, bytes);
+	GeThread::NotifyVideoCopy(destPtr, srcPtr, bytes);
 	if (!skip && bytes > SLICE_SIZE && bytes != 512 * 272 * 4 && !PSP_CoreParameter().compat.flags().DisableMemcpySlicing) {
 		// This is a very slow func.  To avoid thread blocking, do a slice at a time.
 		// Avoiding exactly 512 * 272 * 4 to detect videos, though.
@@ -271,7 +271,7 @@ static int Replace_memcpy16(MIPSState *mips) {
 			skip = gpu->PerformMemoryCopy(destPtr, srcPtr, bytes);
 		}
 	}
-	gpu->NotifyVideoCopy(destPtr, srcPtr, bytes);
+	GeThread::NotifyVideoCopy(destPtr, srcPtr, bytes);
 	if (!skip && bytes != 0 && !MMIO::Copy(mips, destPtr, srcPtr, bytes)) {
 		u8 *dst = Memory::GetPointerWriteRangeOrException(destPtr, bytes);
 		const u8 *src = Memory::GetPointerRangeOrException(srcPtr, bytes);
@@ -343,7 +343,7 @@ static int Replace_memmove(MIPSState *mips) {
 			skip = gpu->PerformMemoryCopy(destPtr, srcPtr, bytes);
 		}
 	}
-	gpu->NotifyVideoCopy(destPtr, srcPtr, bytes);
+	GeThread::NotifyVideoCopy(destPtr, srcPtr, bytes);
 	if (!skip && bytes != 0 && !MMIO::Copy(mips, destPtr, srcPtr, bytes)) {
 		u8 *dst = Memory::GetPointerWriteRangeOrException(destPtr, bytes);
 		const u8 *src = Memory::GetPointerRangeOrException(srcPtr, bytes);
@@ -1240,7 +1240,7 @@ static int Hook_zettai_hero_update_minimap_tex(MIPSState *mips) {
 	if (Memory::IsValidRange(texAddr, texSize) && writeAddr >= texAddr && writeAddr < texAddr + texSize) {
 		const uint8_t currentValue = Memory::ReadUnchecked_U8(writeAddr);
 		if (currentValue != mips->r[MIPS_REG_A3]) {
-			gpu->InvalidateCache(texAddr, texSize, GPU_INVALIDATE_FORCE);
+			GeThread::InvalidateCache(texAddr, texSize, GPU_INVALIDATE_FORCE);
 		}
 	}
 	return 0;
@@ -1991,7 +1991,7 @@ static int Hook_soltrigger_render_ucschar(MIPSState *mips) {
 		u32 targetByteStride = Memory::ReadUnchecked_U32(targetInfoPtr + 16);
 
 		// We don't know the height specifically.
-		gpu->InvalidateCache(targetPtr, targetByteStride * 512, GPU_INVALIDATE_HINT);
+		GeThread::InvalidateCache(targetPtr, targetByteStride * 512, GPU_INVALIDATE_HINT);
 	}
 	return 0;
 }

@@ -319,6 +319,7 @@ void __DisplayInit() {
 	width = 480;
 	height = 272;
 	numSkippedFrames = 0;
+	GeThread::Reset();
 	numVBlanksSinceFlip = 0;
 	flippedThisFrame = false;
 	framebufIsLatched = false;
@@ -678,6 +679,7 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, 
 		}
 	}
 
+	GeThread::NoteFrame(curFrameTime - nextFrameTime > scaledTimestep);
 	lastFrameTime = nextFrameTime;
 	wasPaused = false;
 }
