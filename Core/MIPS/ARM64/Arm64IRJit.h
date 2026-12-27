@@ -81,6 +81,11 @@ private:
 	void FlushAll();
 
 	void WriteConstExit(uint32_t pc);
+	// Code that rarely or never runs is kept apart from the blocks, in the upper part of the code
+	// space: games run megabytes of blocks a frame, so what matters most is how many cache lines.
+	// Writes "SCRATCH1 = pc, go to target" there and returns where.
+	const u8 *WriteColdJump(uint32_t pc, const u8 *target);
+	size_t BlockSpaceLeft() const;
 	void OverwriteExit(int srcOffset, int len, int block_num) override;
 
 	void CompIR_Arith(IRInst inst) override;
@@ -156,6 +161,8 @@ private:
 	const u8 *dispatcherCheckCoreState_ = nullptr;
 	const u8 *dispatcherPCInSCRATCH1_ = nullptr;
 	const u8 *dispatcherNoCheck_ = nullptr;
+	// The PC in SCRATCH1 has no block.
+	const u8 *noBlock_ = nullptr;
 	const u8 *restoreRoundingMode_ = nullptr;
 	const u8 *applyRoundingMode_ = nullptr;
 	const u8 *updateRoundingMode_ = nullptr;
@@ -185,6 +192,8 @@ private:
 	void *unwindTable_ = nullptr;
 
 	int jitStartOffset_ = 0;
+	int coldOffset_ = COLD_START;
+	static constexpr int COLD_START = NATIVE_CODE_SPACE_SIZE / 2;
 	int compilingBlockNum_ = -1;
 	// The block's instructions while compiling, for looking at the next one.
 	const IRInst *compilingInsts_ = nullptr;

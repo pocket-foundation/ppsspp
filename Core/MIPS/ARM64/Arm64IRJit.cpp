@@ -136,7 +136,7 @@ static void NoBlockExits() {
 
 // TODO: Much of this function should be merged with the same function for the other backends.
 bool Arm64JitBackend::CompileBlock(int block_num, u32 startPC, const IRInst *instructions, int count) {
-	if (GetSpaceLeft() < 0x800)
+	if (BlockSpaceLeft() < 0x800)
 		return false;
 
 	// An accurate dot product can flush several registers around its call.
@@ -177,8 +177,7 @@ bool Arm64JitBackend::CompileBlock(int block_num, u32 startPC, const IRInst *ins
 
 		// Check the sign bit to check if negative.
 		FixupBranch normalEntry = TBZ(DOWNCOUNTREG, 31);
-		MOVI2R(SCRATCH1, startPC);
-		B(outerLoopPCInSCRATCH1_);
+		B(WriteColdJump(startPC, outerLoopPCInSCRATCH1_));
 		SetJumpTarget(normalEntry);
 	}
 
@@ -213,7 +212,7 @@ bool Arm64JitBackend::CompileBlock(int block_num, u32 startPC, const IRInst *ins
 			regs_.FlushAll(jo.Disabled(JitDisable::REGALLOC_GPR), jo.Disabled(JitDisable::REGALLOC_FPR));
 
 		// Safety check, in case we get a bunch of really large jit ops without a lot of branching.
-		if (GetSpaceLeft() < 0x800) {
+		if (BlockSpaceLeft() < 0x800) {
 			compilingBlockNum_ = -1;
 			EndWrite();
 			return false;
@@ -310,6 +309,32 @@ void Arm64JitBackend::FlushPendingIcache() {
 	numPendingFlushes_ = 0;
 }
 
+size_t Arm64JitBackend::BlockSpaceLeft() const {
+	const size_t blocks = COLD_START - (size_t)GetOffset(GetCodePtr());
+	const size_t cold = (NATIVE_CODE_SPACE_SIZE - coldOffset_) / 2;
+	return std::min(blocks, cold);
+}
+
+const u8 *Arm64JitBackend::WriteColdJump(uint32_t pc, const u8 *target) {
+	const u8 *start = GetBasePtr() + coldOffset_;
+	u8 *writable = GetWritablePtrFromCodePtr(GetBasePtr()) + coldOffset_;
+	if (PlatformIsWXExclusive())
+		ProtectMemoryPages(writable, 16, MEM_PROT_READ | MEM_PROT_WRITE);
+	ARM64XEmitter emitter(start, writable);
+	emitter.MOVI2R(SCRATCH1, pc);
+	emitter.B(target);
+	const int len = (int)(emitter.GetWritableCodePtr() - writable);
+	if (PlatformIsWXExclusive())
+		ProtectMemoryPages(writable, 16, MEM_PROT_READ | MEM_PROT_EXEC);
+	coldOffset_ += len;
+	// One after the other, so they share a flush.
+	if (numPendingFlushes_ > 0 && pendingFlushEnds_[numPendingFlushes_ - 1] == start)
+		pendingFlushEnds_[numPendingFlushes_ - 1] = start + len;
+	else
+		AddPendingIcacheFlush(start, start + len);
+	return start;
+}
+
 void Arm64JitBackend::WriteConstExit(uint32_t pc) {
 	int block_num = FindBlockByStart(pc);
 	const IRNativeBlock *nativeBlock = GetNativeBlock(block_num);
@@ -318,8 +343,7 @@ void Arm64JitBackend::WriteConstExit(uint32_t pc) {
 	if (block_num >= 0 && jo.enableBlocklink && nativeBlock && nativeBlock->checkedOffset != 0) {
 		B(GetBasePtr() + nativeBlock->checkedOffset);
 	} else {
-		MOVI2R(SCRATCH1, pc);
-		B(dispatcherPCInSCRATCH1_);
+		B(WriteColdJump(pc, dispatcherPCInSCRATCH1_));
 	}
 
 	if (jo.enableBlocklink) {
@@ -448,6 +472,7 @@ void Arm64JitBackend::ClearAllBlocks() {
 	// Whatever was pending is in there.
 	numPendingFlushes_ = 0;
 	FlushIcacheSection(region + jitStartOffset_, region + end);
+	coldOffset_ = COLD_START;
 	EraseAllLinks(-1);
 }
 

@@ -52,21 +52,15 @@ void Arm64JitBackend::CompIR_Exit(IRInst inst) {
 		FlushAll();
 		MOV(SCRATCH1, exitReg);
 		// The dispatcher's lookup, here: each of these then has its own indirect branch, which the
-		// CPU predicts far better than one shared by every jr. Anything unusual goes the long way.
-		MovToPC(SCRATCH1);
+		// CPU predicts far better than one shared by every jr. The checked entry looks at the downcount.
 		{
-			// Out of the downcount, or no block yet: the dispatcher, with the PC stored.
-			FixupBranch inTime = TBZ(DOWNCOUNTREG, 31);
-			B(hooks_.dispatcher);
-			SetJumpTarget(inTime);
-			ANDI2R(SCRATCH1, SCRATCH1, Memory::BLOCK_SHADOW_ENTRY_MASK);
-			MOVP2R(SCRATCH2_64, mips_->space->blockShadow);
-			LDR(SCRATCH1, SCRATCH2_64, SCRATCH1_64);
-			FixupBranch found = CBNZ(SCRATCH1);
-			B(dispatcherNoCheck_);
+			ANDI2R(SCRATCH2, SCRATCH1, Memory::BLOCK_SHADOW_ENTRY_MASK);
+			LDR(SCRATCH2, SHADOWREG, SCRATCH2_64);
+			FixupBranch found = CBNZ(SCRATCH2);
+			B(noBlock_);
 			SetJumpTarget(found);
-			ADD(SCRATCH1_64, JITBASEREG, SCRATCH1_64);
-			BR(SCRATCH1_64);
+			ADD(SCRATCH2_64, JITBASEREG, SCRATCH2_64);
+			BR(SCRATCH2_64);
 		}
 		break;
 

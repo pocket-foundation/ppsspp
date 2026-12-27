@@ -167,7 +167,8 @@ void Arm64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 	// Fixed registers, these are always kept when in Jit context.
 	MOVP2R(MEMBASEREG, mipsState->space->base);
 	MOVP2R(CTXREG, mipsState);
-	MOVP2R(JITBASEREG, GetBasePtr());
+	MOVP2R(JITBASEREG, GetBasePtr() - BLOCK_CHECK_LEN);
+	MOVP2R(SHADOWREG, mipsState->space->blockShadow);
 
 	LoadStaticRegisters();
 	WriteDebugProfilerStatus(IRProfilerStatus::IN_JIT);
@@ -223,13 +224,18 @@ void Arm64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 			MovFromPC(SCRATCH1);
 			WriteDebugPC(SCRATCH1);
 			ANDI2R(SCRATCH1, SCRATCH1, Memory::BLOCK_SHADOW_ENTRY_MASK);
-			MOVP2R(SCRATCH2_64, mipsState->space->blockShadow);
 			hooks_.dispatchFetch = GetCodePtr();
-			LDR(SCRATCH1, SCRATCH2_64, SCRATCH1_64);
+			LDR(SCRATCH1, SHADOWREG, SCRATCH1_64);
 			// The entry is the block's offset into the code space, or 0 for none.
 			FixupBranch skipJump = CBZ(SCRATCH1);
 				ADD(SCRATCH1_64, JITBASEREG, SCRATCH1_64);
+				ADDI2R(SCRATCH1_64, SCRATCH1_64, BLOCK_CHECK_LEN);
 				BR(SCRATCH1_64);
+
+			noBlock_ = GetCodePtr();
+			// The hook's checked entry, BLOCK_CHECK_LEN before it: only a jr comes here, PC in SCRATCH1.
+			MovToPC(SCRATCH1);
+			HINT(HINT_NOP);
 			SetJumpTarget(skipJump);
 
 			// No block found, let's jit.  We don't need to save static regs, they're all callee saved.

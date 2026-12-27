@@ -32,7 +32,11 @@
 namespace Arm64IRJitConstants {
 
 const Arm64Gen::ARM64Reg DOWNCOUNTREG = Arm64Gen::W25;
-// Note: this is actually offset from the base.
+// Memory::BlockShadow of the CPU's memory space.
+const Arm64Gen::ARM64Reg SHADOWREG = Arm64Gen::X29;
+// The code space's start less BLOCK_CHECK_LEN: a block's offset (its entry past the downcount check)
+// from here is its checked entry.
+constexpr int BLOCK_CHECK_LEN = 8;
 const Arm64Gen::ARM64Reg JITBASEREG = Arm64Gen::X26;
 const Arm64Gen::ARM64Reg CTXREG = Arm64Gen::X27;
 const Arm64Gen::ARM64Reg MEMBASEREG = Arm64Gen::X28;
