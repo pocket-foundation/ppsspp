@@ -641,8 +641,11 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, 
 	if (autoFrameSkip) {
 		// autoframeskip
 		// Argh, we are falling behind! Let's skip a frame and see if we catch up.
+		// A frame that is only a little late is no reason: skip once a whole frame is missing, and forget
+		// small delays over time (the frontend's clock is never quite the same as ours).
 		if (curFrameTime > nextFrameTime && doFrameSkip) {
-			*skipFrame = true;
+			*skipFrame = curFrameTime - nextFrameTime > scaledTimestep;
+			nextFrameTime = std::min(nextFrameTime + 0.01 * scaledTimestep, curFrameTime);
 		}
 	} else {
 		const int frameSkipNum = g_Config.iFrameSkip;
@@ -886,6 +889,12 @@ void __DisplayFlip(int cyclesLate) {
 	bool postEffectRequiresFlip = false;
 
 	bool duplicateFrames = g_Config.bRenderDuplicateFrames && g_Config.iFrameSkip == 0;
+	// A frontend that runs us once per vblank needs the duplicates with auto frameskip as well: without them
+	// a 30 fps game would run at double speed. Only while the game is late do the vblanks run together.
+	if (g_Config.bRenderDuplicateFrames && g_Config.iFrameSkip != 0 && UseAutoFrameSkip() && numSkippedFrames == 0) {
+		duplicateFrames = lastFrameTime == 0.0 || wasPaused ||
+			time_now_d() - lastFrameTime <= (numVBlanksSinceFlip + 1) * timePerVblank;
+	}
 
 	if (!g_Config.bSkipBufferEffects) {
 		postEffectRequiresFlip = duplicateFrames || g_Config.bShaderChainRequires60FPS;
