@@ -187,13 +187,13 @@ namespace Libretro
       if (!data) {
          // Keep the old buffer, drop the new samples.
          if (log_cb)
-            log_cb(RETRO_LOG_ERROR, "Failed to grow output audio buffer to %d samples\n", capacity);
+            if (log_cb) log_cb(RETRO_LOG_ERROR, "Failed to grow output audio buffer to %d samples\n", capacity);
          return false;
       }
       output_audio_buffer.data = data;
       output_audio_buffer.capacity = capacity;
       if (log_cb)
-         log_cb(RETRO_LOG_DEBUG, "Output audio buffer capacity set to %d\n", capacity);
+         if (log_cb) log_cb(RETRO_LOG_DEBUG, "Output audio buffer capacity set to %d\n", capacity);
       return true;
    }
 
@@ -1880,7 +1880,7 @@ void retro_run(void) {
 
    // TODO: This seems dubious.
    if (softwareRenderInitHack) {
-      log_cb(RETRO_LOG_DEBUG, "Software rendering init hack for opengl triggered.\n");
+      if (log_cb) log_cb(RETRO_LOG_DEBUG, "Software rendering init hack for opengl triggered.\n");
       softwareRenderInitHack = false;
       g_Config.bSoftwareRendering = true;
       retro_reset();
