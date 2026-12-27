@@ -609,6 +609,18 @@ static void DoFrameDropLogging(float scaledTimestep) {
 	}
 }
 
+// Auto frame skip: time that may still be written off, in seconds. A frontend that shows one page per vblank cannot
+// run faster than that, so a skipped picture hardly wins any time back: once behind by a vblank, the game stayed
+// there and every small delay cost one more picture, for minutes, on a machine that draws all of them when it is
+// not behind. The sound queue takes up a few hundredths of a second and is filled again by its rate control
+// (0.5 %), so that much is given away before a picture is. A game that is really too heavy uses it up at once.
+static double lateAllowance;
+static const double maxLateAllowance = 0.040;
+static const double lateAllowanceRefill = 0.004;
+// Leaving out pictures: goes on until nothing is missing any more. With "one vblank late" as the end too, the
+// backlog stayed right below it, and a game that keeps up easily when it is on time lost ten pictures a second.
+static bool catchingUp;
+
 // All the throttling and frameskipping logic is here.
 // This is called just before we drop out of the main loop, in order to allow the submit and present to happen.
 static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, bool endOfFrame) {
@@ -631,8 +643,12 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, 
 		const double maxFallBehindFrames = 5.5;
 
 		nextFrameTime = std::max(lastFrameTime + scaledTimestep, time_now_d() - maxFallBehindFrames * scaledTimestep);
+		// So long a stall (a state was loaded, the disc was slow) was heard already: nothing to catch up with.
+		if (autoFrameSkip && time_now_d() - (lastFrameTime + scaledTimestep) > 0.15)
+			nextFrameTime = time_now_d();
 	}
 	curFrameTime = time_now_d();
+	const double behind = curFrameTime - nextFrameTime;
 
 	if (g_Config.bLogFrameDrops) {
 		DoFrameDropLogging(scaledTimestep);
@@ -644,12 +660,25 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, 
 		// Argh, we are falling behind! Let's skip a frame and see if we catch up.
 		// A frame that is only a little late is no reason: skip once a whole frame is missing, and forget
 		// small delays over time (the frontend's clock is never quite the same as ours).
+		lateAllowance = std::min(lateAllowance + lateAllowanceRefill * scaledTimestep, maxLateAllowance);
+		if (curFrameTime <= nextFrameTime)
+			catchingUp = false;
 		if (curFrameTime > nextFrameTime && doFrameSkip) {
 			// At least a vblank: a flip right behind the last one has a timestep of 0. Any delay at all was too late
 			// then, the skipped frame made the game miss a vblank, and the flip after that one was such a flip again:
 			// two of three pictures were lost for good, on a machine with time to spare.
 			const double vblank = FrameTimingLimit() > 0 ? 1.0 / FrameTimingLimit() : timePerVblank;
-			*skipFrame = curFrameTime - nextFrameTime > std::max((double)scaledTimestep, vblank);
+			const double late = curFrameTime - nextFrameTime;
+			if (late > std::max((double)scaledTimestep, vblank)) {
+				if (lateAllowance >= late && !catchingUp) {
+					lateAllowance -= late;
+					nextFrameTime = curFrameTime;
+				} else {
+					catchingUp = true;
+				}
+			}
+			// Every second picture, more only when that is not enough.
+			*skipFrame = catchingUp && (numSkippedFrames == 0 || late > 2.0 * vblank);
 			nextFrameTime = std::min(nextFrameTime + 0.01 * scaledTimestep, curFrameTime);
 		}
 	} else {
@@ -683,7 +712,8 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, 
 		}
 	}
 
-	GeThread::NoteFrame(curFrameTime - nextFrameTime > std::max((double)scaledTimestep, timePerVblank));
+	// Before anything was written off or left out: that hides that the game is slow.
+	GeThread::NoteFrame(behind > 0.25 * timePerVblank);
 	lastFrameTime = nextFrameTime;
 	wasPaused = false;
 }
