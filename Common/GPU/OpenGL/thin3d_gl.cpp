@@ -706,6 +706,10 @@ OpenGLContext::OpenGLContext(bool canChangeSwapInterval) : renderManager_(frameT
 		bugs_.Infest(Bugs::RASTER_DEPTH_COPY_INEXACT);
 	}
 
+#ifdef __LIBRETRO__
+	// The frontend may have the picture drawn into the memory of the screen, and a panel may honor the alpha there.
+	bugs_.Infest(Bugs::WINDOW_ALPHA_SHOWN);
+#endif
 	if (WindowAlphaShown()) {
 		bugs_.Infest(Bugs::WINDOW_ALPHA_SHOWN);
 	}

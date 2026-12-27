@@ -26,7 +26,11 @@
 FramebufferManagerGLES::FramebufferManagerGLES(Draw::DrawContext *draw) :
 	FramebufferManagerCommon(draw)
 {
+#ifdef __LIBRETRO__
+	needBackBufferYSwap_ = false;  // Matches bottom_left_origin in the libretro contexts.
+#else
 	needBackBufferYSwap_ = true;
+#endif
 	presentation_->SetLanguage(draw_->GetShaderLanguageDesc().shaderLanguage);
 }
 

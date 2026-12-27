@@ -8,7 +8,8 @@ class LibretroGLCoreContext : public LibretroHWRenderContext {
 public:
 	LibretroGLCoreContext()
 		: LibretroHWRenderContext(RETRO_HW_CONTEXT_OPENGL_CORE, 3, 1) {
-		hw_render_.bottom_left_origin = true;
+		// Top row first: the frontend can have it drawn straight into the memory of the screen. See FramebufferManagerGLES.
+		hw_render_.bottom_left_origin = false;
 	}
    bool NeedsSeparateEmuThread() const override { return true; }
 
