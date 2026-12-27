@@ -663,6 +663,7 @@ struct DeviceCaps {
 	bool textureDepthSupported;
 	bool blendMinMaxSupported;
 	bool multiViewSupported;
+	bool renderTargetTextureSupported = false;  // A new pass can read the texture it renders to, as it was before the pass. See SplitRenderPass.
 	bool isTilingGPU;  // This means that it benefits from correct store-ops, msaa without backing memory, etc.
 	bool sampleRateShadingSupported;
 	bool setMaxFrameLatencySupported;
@@ -891,6 +892,8 @@ public:
 	virtual void BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) = 0;
 
 	// binding must be < MAX_TEXTURE_SLOTS (0, 1 are okay if it's 2).
+	// The next BindFramebufferAsRenderTarget starts a new pass even if the target stays the same.
+	virtual void SplitRenderPass() {}
 	virtual void BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect aspect, int layer) = 0;
 	// Binds a multisampled framebuffer's color samples, for texelFetch from a sampler with SamplerFlags::MULTISAMPLE.
 	// Check framebufferSampleReadSupported.

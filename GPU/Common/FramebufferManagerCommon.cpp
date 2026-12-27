@@ -1619,6 +1619,16 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 			return true;
 		}
 
+		if (draw_->GetDeviceCaps().renderTargetTextureSupported &&
+			!PSP_CoreParameter().compat.flags().SelfTextureCopyTracksDraws && !PSP_CoreParameter().compat.flags().SelfTextureShareCopy) {
+			// A new pass costs less than the copy, which needs two.
+			draw_->SplitRenderPass();
+			RebindFramebuffer("SelfTexture");
+			draw_->BindFramebufferAsTexture(framebuffer->fbo, stage, Draw::Aspect::COLOR_BIT, layer);
+			gpuStats.perFrame.numCopiesForSelfTex++;
+			return true;
+		}
+
 		Draw::Framebuffer *renderCopy = GetTempFBO(maskRead ? TempFBO::MASK_COPY : TempFBO::COPY, framebuffer->renderWidth, framebuffer->renderHeight);
 		if (renderCopy) {
 			VirtualFramebuffer copyInfo = *framebuffer;

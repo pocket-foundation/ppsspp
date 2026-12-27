@@ -184,8 +184,11 @@ void GLRenderManager::BindFramebufferAsRenderTarget(GLRFramebuffer *fb, GLRRende
 	curProgram_ = nullptr;
 #endif
 
+	const bool split = splitNextPass_;
+	splitNextPass_ = false;
+
 	// Eliminate dupes.
-	if (steps_.size() && steps_.back()->stepType == GLRStepType::RENDER && steps_.back()->render.framebuffer == fb) {
+	if (!split && steps_.size() && steps_.back()->stepType == GLRStepType::RENDER && steps_.back()->render.framebuffer == fb) {
 		if (color != GLRRenderPassAction::CLEAR && depth != GLRRenderPassAction::CLEAR && stencil != GLRRenderPassAction::CLEAR) {
 			// We don't move to a new step, this bind was unnecessary and we can safely skip it.
 			curRenderStep_ = steps_.back();
@@ -204,6 +207,7 @@ void GLRenderManager::BindFramebufferAsRenderTarget(GLRFramebuffer *fb, GLRRende
 	step->render.stencil = stencil;
 	step->render.numDraws = 0;
 	step->render.waitForPrevious = false;
+	step->render.split = split;
 	step->tag = tag;
 	steps_.push_back(step);
 

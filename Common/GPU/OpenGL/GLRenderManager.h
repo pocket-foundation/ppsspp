@@ -67,6 +67,9 @@ public:
 	const char *Tag() const { return tag_.c_str(); }
 
 	GLuint handle = 0;
+	// More framebuffer objects for the same images, made when needed. See GLQueueRunner::PassHandle.
+	GLuint splitHandle = 0;
+	GLuint colorHandle[2]{};
 	GLRTexture color_texture;
 	// Either z_stencil_texture, z_stencil_buffer, or (z_buffer and stencil_buffer) are set.
 	GLuint z_stencil_buffer = 0;
@@ -428,6 +431,8 @@ public:
 	//
 	// It can be useful to use GetCurrentStepId() to figure out when you need to send all this state again, if you're
 	// not keeping track of your calls to this function on your own.
+	// The next bind of a render target starts a new pass, even if it's the current one.
+	void SplitNextPass() { splitNextPass_ = true; }
 	void BindFramebufferAsRenderTarget(GLRFramebuffer *fb, GLRRenderPassAction color, GLRRenderPassAction depth, GLRRenderPassAction stencil, uint32_t clearColor, float clearDepth, uint8_t clearStencil, const char *tag);
 
 	// Binds a framebuffer as a texture, for the following draws.
@@ -931,6 +936,7 @@ private:
 	// Submission time state
 	bool insideFrame_ = false;
 
+	bool splitNextPass_ = false;
 	GLRStep *curRenderStep_ = nullptr;
 	GLRTextureBinding textureBindings_[MAX_GL_TEXTURE_SLOTS]{};
 	std::vector<GLRStep *> steps_;

@@ -323,6 +323,8 @@ struct GLRStep {
 			GLRRenderPassAction stencil;
 			int numDraws;  // Includes clears.
 			bool waitForPrevious;
+			// Follows a pass to the same framebuffer that it reads from, so it must not be merged with it.
+			bool split;
 		} render;
 		struct {
 			GLRFramebuffer *src;
@@ -394,6 +396,7 @@ private:
 	void InitCreateFramebuffer(const GLRInitStep &step);
 
 	void PerformBindFramebufferAsRenderTarget(const GLRStep &pass);
+	GLuint PassHandle(const GLRStep &pass);
 	void PerformRenderPass(const GLRStep &pass, bool first, bool last, GLQueueProfileContext &profile);
 	void PerformCopy(const GLRStep &pass);
 	void PerformBlit(const GLRStep &pass);

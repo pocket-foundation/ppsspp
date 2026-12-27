@@ -394,6 +394,7 @@ public:
 
 	// These functions should be self explanatory.
 	void BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) override;
+	void SplitRenderPass() override { renderManager_.SplitNextPass(); }
 	void BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect channelBit, int layer) override;
 
 	void GetFramebufferDimensions(Framebuffer *fbo, int *w, int *h) override;
@@ -638,6 +639,9 @@ OpenGLContext::OpenGLContext(bool canChangeSwapInterval) : renderManager_(frameT
 	}
 
 	// Very rough heuristic!
+	// PowerVR draws in tile memory and stores it when the pass ends: until then the texture keeps what the
+	// passes before left there. OpenGL ES doesn't promise that, but this hardware can't do anything else.
+	caps_.renderTargetTextureSupported = gl_extensions.IsGLES && gl_extensions.GLES3 && caps_.vendor == GPUVendor::VENDOR_IMGTEC;
 	caps_.isTilingGPU = gl_extensions.IsGLES && caps_.vendor != GPUVendor::VENDOR_NVIDIA && caps_.vendor != GPUVendor::VENDOR_INTEL;
 
 	for (int i = 0; i < GLRenderManager::MAX_INFLIGHT_FRAMES; i++) {

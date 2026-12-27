@@ -1692,6 +1692,63 @@ void GLQueueRunner::PerformReadbackImage(const GLRStep &pass) {
 	CHECK_GL_ERROR_IF_DEBUG();
 }
 
+// True if nothing in the pass can read or write depth or stencil.
+static bool PassIsColorOnly(const GLRStep &pass) {
+	bool knowsDepth = false, knowsStencil = false;
+	for (const auto &c : pass.commands) {
+		switch (c.cmd) {
+		case GLRRenderCommand::DEPTH:
+			knowsDepth = true;
+			if (c.depth.enabled && (c.depth.write || c.depth.func != GL_ALWAYS))
+				return false;
+			break;
+		case GLRRenderCommand::STENCIL:
+			knowsStencil = true;
+			if (c.stencil.enabled)
+				return false;
+			break;
+		case GLRRenderCommand::CLEAR:
+			if (c.clear.clearMask & (GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT))
+				return false;
+			break;
+		case GLRRenderCommand::DRAW:
+			// It would draw with the state of an earlier pass.
+			if (!knowsDepth || !knowsStencil)
+				return false;
+			break;
+		default:
+			break;
+		}
+	}
+	return true;
+}
+
+// PowerVR loads and stores all that is attached for every pass, so passes that only use color get a framebuffer
+// object with only that. And it goes on with the same pass until another object is bound, so to split one there
+// are two of each.
+GLuint GLQueueRunner::PassHandle(const GLRStep &pass) {
+	GLRFramebuffer *fb = pass.render.framebuffer;
+	if (gl_extensions.gpuVendor != GPU_VENDOR_IMGTEC || !gl_extensions.GLES3 || !fb->z_stencil_texture.texture) {
+		return fb->handle;
+	}
+	GLuint *handle;
+	const bool colorOnly = PassIsColorOnly(pass);
+	if (colorOnly) {
+		handle = &fb->colorHandle[currentDrawHandle_ == fb->colorHandle[0] && fb->colorHandle[0] ? 1 : 0];
+	} else {
+		handle = pass.render.split && currentDrawHandle_ == fb->handle ? &fb->splitHandle : &fb->handle;
+	}
+	if (!*handle) {
+		glGenFramebuffers(1, handle);
+		glBindFramebuffer(GL_FRAMEBUFFER, *handle);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fb->color_texture.texture, 0);
+		if (!colorOnly)
+			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, fb->z_stencil_texture.texture, 0);
+		currentDrawHandle_ = currentReadHandle_ = *handle;
+	}
+	return *handle;
+}
+
 void GLQueueRunner::PerformBindFramebufferAsRenderTarget(const GLRStep &pass) {
 	if (pass.render.framebuffer) {
 		curFBWidth_ = pass.render.framebuffer->width;
@@ -1705,7 +1762,7 @@ void GLQueueRunner::PerformBindFramebufferAsRenderTarget(const GLRStep &pass) {
 	if (curFB_) {
 		// Without FBO_ARB / GLES3, this will collide with bind_for_read, but there's nothing
 		// in ES 2.0 that actually separate them anyway of course, so doesn't matter.
-		fbo_bind_fb_target(false, curFB_->handle);
+		fbo_bind_fb_target(false, PassHandle(pass));
 	} else {
 		fbo_unbind();
 		// Backbuffer is now bound.
@@ -1879,6 +1936,10 @@ std::string GLQueueRunner::GetGLString(int name) const {
 }
 
 GLRFramebuffer::~GLRFramebuffer() {
+	for (GLuint more : { splitHandle, colorHandle[0], colorHandle[1] }) {
+		if (more)
+			glDeleteFramebuffers(1, &more);
+	}
 	if (handle == 0 && z_stencil_buffer == 0 && z_buffer == 0 && stencil_buffer == 0)
 		return;
 
