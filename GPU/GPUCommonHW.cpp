@@ -895,6 +895,57 @@ static u32 FindDrawData(u32 count, GEVertexType vertexType, int vertexSize, cons
 	return room > 0x7FFFFFFF ? 0xFFFFFFFF : gstate_c.vertexAddr + room;
 }
 
+// One rectangle in one color, that covers what was there: see FillThroughOtherFormat.
+bool GPUCommonHW::TryFillThroughOtherFormat(GEPrimitiveType prim, u32 count) {
+	constexpr u32 vtype = GE_VTYPE_THROUGH | GE_VTYPE_POS_16BIT;
+	if (prim != GE_PRIM_RECTANGLES || count != 2 || (gstate.vertType & 0xFFFFFF) != vtype || gstate.FrameBufFormat() != GE_FORMAT_8888 ||
+		(gstate_c.skipDrawReason & (SKIPDRAW_SKIPFRAME | SKIPDRAW_NON_DISPLAYED_FB)) || !useFastRunLoop_ || PSP_CoreParameter().compat.flags().SelfTextureCopyTracksDraws ||
+		gstate.isModeClear() || gstate.isTextureMapEnabled() || gstate.isAlphaTestEnabled() || gstate.isColorTestEnabled() || gstate.isDepthTestEnabled() ||
+		gstate.isLogicOpEnabled() || gstate.isDitherEnabled() || gstate.getColorMask() != 0) {
+		return false;
+	}
+	u32 color = gstate.getMaterialAmbientRGBA();
+	if (gstate.isAlphaBlendEnabled() && !(gstate.getBlendEq() == GE_BLENDMODE_MUL_AND_ADD && gstate.getBlendFuncA() == GE_SRCBLEND_SRCALPHA &&
+		gstate.getBlendFuncB() == GE_DSTBLEND_INVSRCALPHA && (color >> 24) == 0xFF)) {
+		return false;
+	}
+	// The alpha written is the stencil value.
+	const int op = gstate.getStencilOpZPass();
+	if (!gstate.isStencilTestEnabled() || gstate.getStencilTestFunction() != GE_COMP_ALWAYS || (op != GE_STENCILOP_REPLACE && op != GE_STENCILOP_ZERO)) {
+		return false;
+	}
+	color = (color & 0x00FFFFFF) | (op == GE_STENCILOP_REPLACE ? (u32)gstate.getStencilTestRef() << 24 : 0);
+
+	const int vertexSize = 3 * sizeof(s16);
+	if (!Memory::IsValidRange(gstate_c.vertexAddr, count * vertexSize)) {
+		return false;
+	}
+	const s16_le *pos = (const s16_le *)LateCopies::Read(gstate_c.vertexAddr, count * vertexSize);
+	const int x1 = std::max((int)pos[0], gstate.getScissorX1()), x2 = std::min((int)pos[3], gstate.getScissorX2() + 1);
+	const int y1 = std::max((int)pos[1], gstate.getScissorY1()), y2 = std::min((int)pos[4], gstate.getScissorY2() + 1);
+	if (x1 >= x2 || y1 >= y2) {
+		return false;
+	}
+	drawEngineCommon_->Flush();
+	if (!framebufferManager_->FillThroughOtherFormat(color, x1, y1, x2, y2)) {
+		return false;
+	}
+
+	// It takes the time of the draw.
+	if (gstate_c.dirty & DIRTY_VERTEXSHADER_STATE) {
+		vertexCost_ = EstimatePerVertexCost();
+	}
+	const u32 vertTypeID = GetVertTypeID(gstate.vertType, gstate.getUVGenMode());
+	const int cycles = vertexCost_ * count;
+	cyclesExecuted += EstimateFillCycles(prim, pos, nullptr, count, drawEngineCommon_->GetVertexDecoder(vertTypeID), gstate.vertType);
+	gpuStats.perFrame.vertexGPUCycles += cycles;
+	if (!PSP_CoreParameter().compat.flags().FastEmulatedGPU) {
+		cyclesExecuted += cycles;
+	}
+	gstate_c.AdvanceVerts(gstate.vertType, count, count * vertexSize);
+	return true;
+}
+
 void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	// This drives all drawing. All other state we just buffer up, then we apply it only
 	// when it's time to draw. As most PSP games set state redundantly ALL THE TIME, this is a huge optimization.
@@ -949,6 +1000,10 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 			// Need to re-check the framebuffer every one of these draws, to update the split if needed.
 			gstate_c.Dirty(DIRTY_FRAMEBUF);
 		}
+	}
+
+	if (gstate_c.IsDirty(DIRTY_FRAMEBUF) && TryFillThroughOtherFormat(prim, count)) {
+		return;
 	}
 
 	// This also makes skipping drawing very effective.

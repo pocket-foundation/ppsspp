@@ -16,7 +16,7 @@ static const SamplerDef samplers[1] = {
 
 // Requires full size integer math. It would be possible to make a floating point-only version with lots of
 // modulo and stuff, might do it one day.
-Draw2DPipelineInfo GenerateReinterpretFragmentShader(ShaderWriter &writer, GEBufferFormat from, GEBufferFormat to) {
+Draw2DPipelineInfo GenerateReinterpretFragmentShader(ShaderWriter &writer, GEBufferFormat from, GEBufferFormat to, bool fill) {
 	writer.HighPrecisionFloat();
 	writer.DeclareSamplers(samplers);
 
@@ -159,7 +159,15 @@ Draw2DPipelineInfo GenerateReinterpretFragmentShader(ShaderWriter &writer, GEBuf
 
 	writer.BeginFSMain(g_draw2Duniforms, varyings);
 
-	if (IsBufferFormat16Bit(from) && IsBufferFormat16Bit(to)) {
+	if (fill) {
+		_assert_(IsBufferFormat16Bit(to));
+		writer.C("  float value = mod(floor(v_texcoord.x / scaleFactor), 2.0) == 0.0 ? texSize.x : texSize.y;\n");
+		if (writer.Lang().bitwiseOps) {
+			writer.C("  vec4 outColor = unpackColor(uint(value));\n");
+		} else {
+			writer.C("  vec4 outColor = unpackColor(value);\n");
+		}
+	} else if (IsBufferFormat16Bit(from) && IsBufferFormat16Bit(to)) {
 		writer.C("  vec4 val = ").SampleTexture2D("tex", "v_texcoord.xy").C(";\n");
 		writer.C("  vec4 outColor = unpackColor(packColor(val));\n");
 	} else if (IsBufferFormat16Bit(from) && !IsBufferFormat16Bit(to)) {
@@ -192,7 +200,7 @@ Draw2DPipelineInfo GenerateReinterpretFragmentShader(ShaderWriter &writer, GEBuf
 	writer.EndFSMain("outColor");
 
 	return Draw2DPipelineInfo{
-		"reinterpret",
+		fill ? "reinterpret_fill" : "reinterpret",
 		RASTER_COLOR,
 		RASTER_COLOR,
 	};

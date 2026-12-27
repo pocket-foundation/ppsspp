@@ -1071,6 +1071,69 @@ void FramebufferManagerCommon::CopyToColorFromOverlappingFramebuffers(VirtualFra
 	textureCache_->ForgetLastTexture();
 }
 
+// Games clear a 16-bit framebuffer through a 32-bit one because that's twice as fast on the PSP. Here it meant to
+// convert the whole framebuffer, fill in a render pass of its own, and convert it back.
+bool FramebufferManagerCommon::FillThroughOtherFormat(u32 color, int x1, int y1, int x2, int y2) {
+	const u32 addr = gstate.getFrameBufRawAddress() | 0x04000000;
+	const int stride = gstate.FrameBufStride();
+	const auto &flags = PSP_CoreParameter().compat.flags();
+	if (!useBufferedRendering_ || gstate.FrameBufFormat() != GE_FORMAT_8888 || flags.AllowLargeFBTextureOffsets || flags.BlueToAlpha ||
+		flags.SplitFramebufferMargin || flags.FramebufferAllowLargeVerticalOffset || flags.FixedFramebuffer.address != 0) {
+		return false;
+	}
+
+	VirtualFramebuffer *dst = nullptr;
+	for (auto v : vfbs_) {
+		if (v->fb_address == addr) {
+			if (!dst || v->colorBindSeq > dst->colorBindSeq)
+				dst = v;
+		} else if (v->fb_format == GE_FORMAT_8888 && v->fb_stride == stride && addr > v->fb_address && addr < v->fb_address + stride * 4) {
+			return false;  // The draw would go there.
+		}
+	}
+	if (!dst || dst->fb_format != GE_FORMAT_565 || dst->fb_stride != stride * 2 || !dst->fbo || ShouldDownloadFramebufferColor(dst)) {
+		return false;
+	}
+
+	// As if the game had switched to it.
+	dst->usageFlags |= FB_USAGE_RENDER_COLOR;
+	dst->last_frame_render = gpuStats.totals.numFlips;
+	frameLastFramebufUsed_ = gpuStats.totals.numFlips;
+	dst->dirtyAfterDisplay = true;
+	dst->reallyDirtyAfterDisplay = true;
+	VirtualFramebuffer *prev = currentRenderVfb_;
+	currentRenderVfb_ = dst;
+	NotifyRenderFramebufferSwitched(prev, dst, false);
+	gstate_c.usingDepth = false;
+	DiscardFramebufferCopy();
+	dst->colorBindSeq = GetBindSeqCount();
+	dst->convertedFromSeq = -1;
+	textureCache_->InvalidateDepalPasses(dst);
+	SetColorUpdated(dst, 0);
+
+	if (!fill565_) {
+		fill565_ = draw2D_.Create2DPipeline([](ShaderWriter &shaderWriter) -> Draw2DPipelineInfo {
+			return GenerateReinterpretFragmentShader(shaderWriter, GE_FORMAT_8888, GE_FORMAT_565, true);
+		});
+	}
+	const int scale = dst->renderScaleFactor;
+	const float w = (float)dst->fbo->Width(), h = (float)dst->fbo->Height();
+	draw_->BindTexture(0, nullptr);
+	draw_->SetViewport(Draw::Viewport{ 0.0f, 0.0f, w, h, 0.0f, 1.0f });
+	draw_->SetScissorRect(0, 0, (int)w, (int)h);
+	const float left = std::min((float)(x1 * 2 * scale), w), right = std::min((float)(x2 * 2 * scale), w);
+	const float top = std::min((float)(y1 * scale), h), bottom = std::min((float)(y2 * scale), h);
+	const Draw2DVertex verts[4] = {
+		{ left / w * 2.0f - 1.0f, top / h * 2.0f - 1.0f, left, 0.0f },
+		{ right / w * 2.0f - 1.0f, top / h * 2.0f - 1.0f, right, 0.0f },
+		{ left / w * 2.0f - 1.0f, bottom / h * 2.0f - 1.0f, left, 0.0f },
+		{ right / w * 2.0f - 1.0f, bottom / h * 2.0f - 1.0f, right, 0.0f },
+	};
+	draw2D_.DrawStrip2D(nullptr, verts, 4, false, fill565_, (float)(color & 0xFFFF), (float)(color >> 16), scale);
+	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE | DIRTY_FRAMEBUF);
+	return true;
+}
+
 Draw2DPipeline *FramebufferManagerCommon::GetReinterpretPipeline(GEBufferFormat from, GEBufferFormat to, float *scaleFactorX) {
 	if (from == to) {
 		*scaleFactorX = 1.0f;
@@ -4102,6 +4165,7 @@ static void DoRelease(T *&obj) {
 }
 
 void FramebufferManagerCommon::ReleasePipelines() {
+	DoRelease(fill565_);
 	for (int i = 0; i < ARRAY_SIZE(reinterpretFromTo_); i++) {
 		for (int j = 0; j < ARRAY_SIZE(reinterpretFromTo_); j++) {
 			DoRelease(reinterpretFromTo_[i][j]);

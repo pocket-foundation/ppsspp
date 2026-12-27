@@ -371,6 +371,9 @@ public:
 		}
 	}
 	void SetDepthFrameBuffer(bool isClearingDepth);
+	// The current target is a 32-bit view of memory that was last drawn to with 16 bits: fills the rectangle there.
+	// False if that's not so, and then nothing happened.
+	bool FillThroughOtherFormat(u32 color, int x1, int y1, int x2, int y2);
 
 	// hasDrawn: something may have drawn since the last draw of the game, to this framebuffer or another.
 	void RebindFramebuffer(const char *tag, bool hasDrawn = true);
@@ -806,6 +809,7 @@ protected:
 	// Safe, not optimal - there might be input attachment tricks, etc, but we can't use them
 	// since we don't want N different implementations.
 	Draw2DPipeline *reinterpretFromTo_[4][4]{};
+	Draw2DPipeline *fill565_ = nullptr;
 
 	// Common implementation of stencil buffer upload. Also not 100% optimal, but not performance
 	// critical either.

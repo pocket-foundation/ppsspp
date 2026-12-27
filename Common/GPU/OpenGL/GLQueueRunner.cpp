@@ -1710,7 +1710,7 @@ static bool PassIsColorOnly(const GLRStep &pass) {
 			break;
 		case GLRRenderCommand::STENCIL:
 			knowsStencil = true;
-			if (c.stencil.enabled)
+			if (c.stencil.enabled && (c.stencil.func != GL_ALWAYS || c.stencil.writeMask != 0))
 				return false;
 			break;
 		case GLRRenderCommand::CLEAR:

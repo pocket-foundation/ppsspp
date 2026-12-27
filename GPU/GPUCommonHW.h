@@ -54,6 +54,7 @@ public:
 	void Execute_VertexTypeSkinning(u32 op, u32 diff);
 
 	void Execute_Prim(u32 op, u32 diff);
+	bool TryFillThroughOtherFormat(GEPrimitiveType prim, u32 count);
 	void Execute_Bezier(u32 op, u32 diff);
 	void Execute_Spline(u32 op, u32 diff);
 	void Execute_BlockTransferStart(u32 op, u32 diff);
