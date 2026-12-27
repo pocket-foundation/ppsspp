@@ -103,6 +103,7 @@ public:
 	}
 
 	GLuint shader = 0;
+	GLenum stage = 0;
 	bool valid = false;
 	// Warning: Won't know until a future frame.
 	bool failed = false;
@@ -325,6 +326,11 @@ public:
 		step.create_buffer.size = (int)size;
 		step.create_buffer.usage = usage;
 		return step.create_buffer.buffer;
+	}
+
+	// Keeps the finished programs in this file from now on, see GLProgramCache. Call it before creating any.
+	void OpenProgramCache(const Path &path) {
+		queueRunner_.programCache.Open(path);
 	}
 
 	GLRShader *CreateShader(GLuint stage, const std::string &code, std::string_view desc) {

@@ -5,6 +5,7 @@
 #include <set>
 #include <unordered_map>
 
+#include "Common/GPU/OpenGL/GLProgramCache.h"
 #include "Common/GPU/OpenGL/GLCommon.h"
 #include "Common/GPU/OpenGL/GLFrameData.h"
 #include "Common/GPU/OpenGL/GLProfiler.h"
@@ -392,7 +393,10 @@ public:
 
 	std::string GetGLString(int name) const;
 
+	GLProgramCache programCache;
+
 private:
+	void CompileShader(GLRShader *shader);
 	void InitCreateFramebuffer(const GLRInitStep &step);
 
 	void PerformBindFramebufferAsRenderTarget(const GLRStep &pass);

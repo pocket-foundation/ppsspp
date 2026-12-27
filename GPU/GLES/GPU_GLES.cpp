@@ -90,6 +90,7 @@ GPU_GLES::GPU_GLES(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 		if (g_Config.bShaderCache) {
 			File::CreateFullPath(GetSysDirectory(DIRECTORY_APP_CACHE));
 			shaderCachePath_ = GetSysDirectory(DIRECTORY_APP_CACHE) / (discID + ".glshadercache");
+			((GLRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER))->OpenProgramCache(GetSysDirectory(DIRECTORY_APP_CACHE) / (discID + ".glprograms"));
 			// Actually precompiled by IsReady() since we're single-threaded.
 			File::IOFile f(shaderCachePath_, "rb");
 			if (f.IsOpen() && !VerifyShaderCacheChecksum(shaderCachePath_)) {

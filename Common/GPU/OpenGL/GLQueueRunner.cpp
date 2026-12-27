@@ -1,5 +1,6 @@
 #include "ppsspp_config.h"
 
+#include "ext/xxhash.h"
 #include "Common/GPU/OpenGL/GLCommon.h"
 #include "Common/GPU/OpenGL/GLDebugLog.h"
 #include "Common/GPU/OpenGL/GLFeatures.h"
@@ -122,6 +123,61 @@ static std::string GetInfoLog(GLuint name, Getiv getiv, GetLog getLog) {
 	return infoLog;
 }
 
+void GLQueueRunner::CompileShader(GLRShader *shader) {
+	if (shader->shader)
+		return;
+	shader->shader = glCreateShader(shader->stage);
+	const char *code = shader->code.c_str();
+	glShaderSource(shader->shader, 1, &code, nullptr);
+	glCompileShader(shader->shader);
+	GLint success = 0;
+	glGetShaderiv(shader->shader, GL_COMPILE_STATUS, &success);
+	if (!success) {
+		std::string infoLog = GetInfoLog(shader->shader, glGetShaderiv, glGetShaderInfoLog);
+		std::string errorString = StringFromFormat(
+			"Error in shader compilation for: %s\n"
+			"Info log: %s\n"
+			"Shader source:\n%s\n//END\n\n",
+			shader->desc.c_str(),
+			infoLog.c_str(),
+			LineNumberString(code).c_str());
+		std::vector<std::string_view> lines;
+		SplitString(errorString, '\n', lines);
+		for (const auto &line : lines) {
+			ERROR_LOG(Log::G3D, "%.*s", (int)line.size(), line.data());
+		}
+		if (errorCallback_) {
+			std::string desc = StringFromFormat("Shader compilation failed: %s", shader->stage == GL_VERTEX_SHADER ? "vertex" : "fragment");
+			errorCallback_(desc.c_str(), errorString.c_str(), errorCallbackUserData_);
+		}
+		Reporting::ReportMessage("Error in shader compilation: info: %s\n%s\n%s", infoLog.c_str(), shader->desc.c_str(), (const char *)code);
+#ifdef SHADERLOG
+		OutputDebugStringUTF8(infoLog.c_str());
+#endif
+		shader->failed = true;
+		shader->error = infoLog;  // Hm, we never use this.
+	}
+}
+
+static uint64_t ProgramKey(const GLRInitStep &step) {
+	XXH3_state_t *state = XXH3_createState();
+	XXH3_64bits_reset(state);
+	for (int j = 0; j < step.create_program.num_shaders; j++) {
+		const GLRShader *shader = step.create_program.shaders[j];
+		XXH3_64bits_update(state, &shader->stage, sizeof(shader->stage));
+		XXH3_64bits_update(state, shader->code.c_str(), shader->code.size() + 1);
+	}
+	for (const auto &iter : step.create_program.program->semantics_) {
+		XXH3_64bits_update(state, &iter.location, sizeof(iter.location));
+		XXH3_64bits_update(state, iter.attrib, strlen(iter.attrib) + 1);
+	}
+	const uint8_t dualSource = step.create_program.support_dual_source;
+	XXH3_64bits_update(state, &dualSource, sizeof(dualSource));
+	const uint64_t key = XXH3_64bits_digest(state);
+	XXH3_freeState(state);
+	return key;
+}
+
 void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool dryRun) {
 	if (dryRun) {
 		// Steps that will never run (left over at shutdown): only free what they own.
@@ -211,14 +267,19 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool dryRun)
 			GLRProgram *program = step.create_program.program;
 			program->program = glCreateProgram();
 			_assert_msg_(step.create_program.num_shaders > 0, "Can't create a program with zero shaders");
+			const uint64_t cacheKey = programCache.IsOpen() ? ProgramKey(step) : 0;
+			const bool cached = programCache.Load(cacheKey, program->program);
 			bool anyFailed = false;
-			for (int j = 0; j < step.create_program.num_shaders; j++) {
+			for (int j = 0; j < step.create_program.num_shaders && !cached; j++) {
+				CompileShader(step.create_program.shaders[j]);
 				_dbg_assert_msg_(step.create_program.shaders[j]->shader, "Can't create a program with a null shader");
 				anyFailed = anyFailed || step.create_program.shaders[j]->failed;
 				glAttachShader(program->program, step.create_program.shaders[j]->shader);
 			}
 
 			for (const auto &iter : program->semantics_) {
+				if (cached)
+					break;
 				glBindAttribLocation(program->program, iter.location, iter.attrib);
 			}
 
@@ -232,14 +293,17 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool dryRun)
 				glBindFragDataLocation(program->program, 0, "fragColor0");
 			}
 #elif !PPSSPP_PLATFORM(IOS)
-			if (gl_extensions.GLES3 && step.create_program.support_dual_source) {
+			if (gl_extensions.GLES3 && step.create_program.support_dual_source && !cached) {
 				// For GLES2, we use gl_SecondaryFragColorEXT as fragColor1.
 				_dbg_assert_msg_(gl_extensions.EXT_blend_func_extended, "EXT_blend_func_extended required for dual src");
 				glBindFragDataLocationIndexedEXT(program->program, 0, 0, "fragColor0");
 				glBindFragDataLocationIndexedEXT(program->program, 0, 1, "fragColor1");
 			}
 #endif
-			glLinkProgram(program->program);
+			if (!cached) {
+				GLProgramCache::PrepareLink(program->program);
+				glLinkProgram(program->program);
+			}
 
 			GLint linkStatus = GL_FALSE;
 			glGetProgramiv(program->program, GL_LINK_STATUS, &linkStatus);
@@ -272,6 +336,9 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool dryRun)
 				CHECK_GL_ERROR_IF_DEBUG();
 				break;
 			}
+
+			if (!cached)
+				programCache.Store(cacheKey, program->program);
 
 			glUseProgram(program->program);
 
@@ -306,40 +373,9 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool dryRun)
 		case GLRInitStepType::CREATE_SHADER:
 		{
 			CHECK_GL_ERROR_IF_DEBUG();
-			GLuint shader = glCreateShader(step.create_shader.stage);
-			step.create_shader.shader->shader = shader;
-			const char *code = step.create_shader.code;
-			glShaderSource(shader, 1, &code, nullptr);
-			glCompileShader(shader);
-			GLint success = 0;
-			glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
-			if (!success) {
-				std::string infoLog = GetInfoLog(shader, glGetShaderiv, glGetShaderInfoLog);
-				std::string errorString = StringFromFormat(
-					"Error in shader compilation for: %s\n"
-					"Info log: %s\n"
-					"Shader source:\n%s\n//END\n\n",
-					step.create_shader.shader->desc.c_str(),
-					infoLog.c_str(),
-					LineNumberString(code).c_str());
-				std::vector<std::string_view> lines;
-				SplitString(errorString, '\n', lines);
-				for (const auto &line : lines) {
-					ERROR_LOG(Log::G3D, "%.*s", (int)line.size(), line.data());
-				}
-				if (errorCallback_) {
-					std::string desc = StringFromFormat("Shader compilation failed: %s", step.create_shader.stage == GL_VERTEX_SHADER ? "vertex" : "fragment");
-					errorCallback_(desc.c_str(), errorString.c_str(), errorCallbackUserData_);
-				}
-				Reporting::ReportMessage("Error in shader compilation: info: %s\n%s\n%s", infoLog.c_str(), step.create_shader.shader->desc.c_str(), (const char *)code);
-#ifdef SHADERLOG
-				OutputDebugStringUTF8(infoLog.c_str());
-#endif
-				step.create_shader.shader->failed = true;
-				step.create_shader.shader->error = infoLog;  // Hm, we never use this.
-			}
-			// Before we throw away the code, attach it to the shader for debugging.
-			step.create_shader.shader->code = code;
+			// Compiled by the first program that needs it, see CompileShader(): not at all, if that's in the cache.
+			step.create_shader.shader->stage = step.create_shader.stage;
+			step.create_shader.shader->code = step.create_shader.code;
 			delete[] step.create_shader.code;
 			step.create_shader.shader->valid = true;
 			CHECK_GL_ERROR_IF_DEBUG();
@@ -667,6 +703,8 @@ retry_depth:
 }
 
 void GLQueueRunner::RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &frameData, bool dryRun) {
+	if (!dryRun)
+		programCache.Tick();
 	if (dryRun) {
 		// Dry run
 		for (size_t i = 0; i < steps.size(); i++) {

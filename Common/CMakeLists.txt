@@ -23,6 +23,8 @@ if(NOT NO_OPENGL)
 		GPU/OpenGL/GLMemory.h
 		GPU/OpenGL/GLRenderManager.cpp
 		GPU/OpenGL/GLRenderManager.h
+		GPU/OpenGL/GLProgramCache.cpp
+		GPU/OpenGL/GLProgramCache.h
 		GPU/OpenGL/GLQueueRunner.cpp
 		GPU/OpenGL/GLQueueRunner.h
 		GPU/OpenGL/GLProfiler.cpp

@@ -102,6 +102,7 @@ void GLRenderManager::ThreadStart(Draw::DrawContext *draw) {
 void GLRenderManager::ThreadEnd() {
 	INFO_LOG(Log::G3D, "GLRenderManager::ThreadEnd begin");
 
+	queueRunner_.programCache.Finish();
 	queueRunner_.DestroyDeviceObjects();
 
 	VLOG("  PULL: Quitting");
