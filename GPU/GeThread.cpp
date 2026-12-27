@@ -39,7 +39,7 @@ std::mutex lock;
 std::condition_variable wake, idle;
 bool enabled, running, quit;
 bool slowGame;
-int frames, lateInPart, slowParts;
+int frames, lateInPart;
 GPUCommon *lists;
 u64 start;
 // What the owner waits to see passed, 0 for nothing.
@@ -87,13 +87,12 @@ void Update() {
 		StopWorker();
 }
 
-// Two late frames of each second, for three seconds: not just a moment of loading.
+// Three late frames of ten: not just one hitch.
 void NoteFrame(bool late) {
 	lateInPart += late;
-	if (++frames < 60)
+	if (++frames < 10)
 		return;
-	slowParts = lateInPart >= 2 ? slowParts + 1 : 0;
-	if (slowParts >= 3 && !slowGame) {
+	if (lateInPart >= 3 && !slowGame) {
 		slowGame = true;
 		INFO_LOG(Log::G3D, "The game is slow: running its display lists on another thread");
 	}
@@ -102,7 +101,7 @@ void NoteFrame(bool late) {
 
 void Reset() {
 	slowGame = false;
-	frames = lateInPart = slowParts = 0;
+	frames = lateInPart = 0;
 }
 
 bool Enabled() {

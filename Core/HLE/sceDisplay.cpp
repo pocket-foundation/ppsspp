@@ -645,7 +645,11 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, 
 		// A frame that is only a little late is no reason: skip once a whole frame is missing, and forget
 		// small delays over time (the frontend's clock is never quite the same as ours).
 		if (curFrameTime > nextFrameTime && doFrameSkip) {
-			*skipFrame = curFrameTime - nextFrameTime > scaledTimestep;
+			// At least a vblank: a flip right behind the last one has a timestep of 0. Any delay at all was too late
+			// then, the skipped frame made the game miss a vblank, and the flip after that one was such a flip again:
+			// two of three pictures were lost for good, on a machine with time to spare.
+			const double vblank = FrameTimingLimit() > 0 ? 1.0 / FrameTimingLimit() : timePerVblank;
+			*skipFrame = curFrameTime - nextFrameTime > std::max((double)scaledTimestep, vblank);
 			nextFrameTime = std::min(nextFrameTime + 0.01 * scaledTimestep, curFrameTime);
 		}
 	} else {
@@ -679,7 +683,7 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, 
 		}
 	}
 
-	GeThread::NoteFrame(curFrameTime - nextFrameTime > scaledTimestep);
+	GeThread::NoteFrame(curFrameTime - nextFrameTime > std::max((double)scaledTimestep, timePerVblank));
 	lastFrameTime = nextFrameTime;
 	wasPaused = false;
 }
