@@ -620,6 +620,8 @@ static const double lateAllowanceRefill = 0.004;
 // Leaving out pictures: goes on until nothing is missing any more. With "one vblank late" as the end too, the
 // backlog stayed right below it, and a game that keeps up easily when it is on time lost ten pictures a second.
 static bool catchingUp;
+// By a vblank or more at the last flip, before anything was written off.
+static bool behindVblank;
 
 // All the throttling and frameskipping logic is here.
 // This is called just before we drop out of the main loop, in order to allow the submit and present to happen.
@@ -649,6 +651,7 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, 
 	}
 	curFrameTime = time_now_d();
 	const double behind = curFrameTime - nextFrameTime;
+	behindVblank = behind > timePerVblank;
 
 	if (g_Config.bLogFrameDrops) {
 		DoFrameDropLogging(scaledTimestep);
@@ -1043,6 +1046,11 @@ void __DisplayFlip(int cyclesLate) {
 	if (numSkippedFrames >= maxFrameskip || gpu->GetRecorder()->IsActivePending()) {
 		skipFrame = false;
 	}
+
+	if (throttle && fpsLimit == framerate)
+		__PowerNoteFlip(numVBlanksSinceFlip, fbDirty, skipFrame || behindVblank);
+	else
+		__PowerNoteFlipReset();
 
 	if (skipFrame) {
 		// Tell the emulated GPU to skip the next frame.

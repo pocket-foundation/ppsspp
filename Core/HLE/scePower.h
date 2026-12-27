@@ -36,6 +36,10 @@ int KernelVolatileMemUnlock(int type);
 // Returns 0 for default.
 int GetLockedCPUSpeedMhz();
 
+// For each flip: vblanks since the last one, whether it brought a new picture, whether the game is late.
+void __PowerNoteFlip(int vblanks, bool newPicture, bool late);
+void __PowerNoteFlipReset();
+
 // Scales a duration measured at the default 222MHz to the current clock. The whole system runs
 // from the one PLL - CPU, bus, the Media Engine and the GE - so hardware work speeds up with it.
 int PowerScaleFromDefaultClock(int us);

@@ -15,6 +15,8 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 #include <algorithm>
+#include <ctime>
+#include <algorithm>
 #include <map>
 #include <vector>
 
@@ -79,8 +81,94 @@ int PowerScaleFromDefaultClock(int us) {
 	return (int)((s64)us * 222000000 / (pllFreq > 0 ? pllFreq : 222000000));
 }
 
+// Set (222, 190 or 166) while a game that asked for more than 222 MHz gets only that. Such a game tries for 60 pictures
+// a second. When each one costs the host more than a vblank it is always late, whatever is skipped: skipped pictures
+// cost the emulated CPU just as much. With a lower clock it settles at 30, at full speed.
+static int autoClockMhz;
+
 int GetLockedCPUSpeedMhz() {
-	return PSP_CoreParameter().compat.flags().RequireDefaultCPUClock ? 0 : g_Config.iLockedCPUSpeed;
+	if (PSP_CoreParameter().compat.flags().RequireDefaultCPUClock)
+		return 0;
+	if (g_Config.iLockedCPUSpeed > 0)
+		return g_Config.iLockedCPUSpeed;
+	return g_Config.bAutoLowerClock && RealcpuFreq > 222000000 ? autoClockMhz : 0;
+}
+
+namespace {
+
+constexpr int PART_VBLANKS = 30;     // the game is judged in parts of half a second
+int partVblanks, partFlips, partLate;
+double partCpuStart;
+int slowParts, lowParts, idleParts;  // in a row
+int partsSinceChange;
+int holdParts;                       // so long after going back up the clock stays there
+int goodMhz;                         // where it settled last: straight there the next time
+int floorMhz;                        // lower was too slow for this game. 333: leave it alone
+
+double ThreadCpuTime() {
+#if defined(CLOCK_THREAD_CPUTIME_ID)
+	timespec ts;
+	if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0)
+		return ts.tv_sec + ts.tv_nsec / 1e9;
+#endif
+	return 0.0;
+}
+
+void SetAutoClock(int mhz) {
+	autoClockMhz = mhz;
+	slowParts = lowParts = idleParts = partsSinceChange = 0;
+	INFO_LOG(Log::sceMisc, "Automatic CPU clock: %d MHz (0: as the game asked)", mhz);
+}
+
+}  // namespace
+
+void __PowerNoteFlipReset() {
+	partVblanks = partFlips = partLate = 0;
+	partCpuStart = ThreadCpuTime();
+}
+
+void __PowerNoteFlip(int vblanks, bool newPicture, bool late) {
+	if (!g_Config.bAutoLowerClock || g_Config.iLockedCPUSpeed > 0 || RealcpuFreq <= 222000000)
+		return;
+	partVblanks += vblanks;
+	partFlips += newPicture;
+	partLate += late;
+	if (partVblanks < PART_VBLANKS)
+		return;
+	const double perSecond = 60.0 * partFlips / partVblanks;
+	const double lateShare = partFlips ? (double)partLate / partFlips : 0.0;
+	const double busy = (ThreadCpuTime() - partCpuStart) / (partVblanks / 60.0);
+	__PowerNoteFlipReset();
+	partsSinceChange++;
+
+	// Down a step. A game made for 30 gets nothing from this: it would only become slower.
+	const int next = autoClockMhz == 0 ? (goodMhz ? goodMhz : 222) : autoClockMhz == 222 ? 190 : 166;
+	slowParts = perSecond > 33.0 && lateShare >= (autoClockMhz ? 0.1 : 0.2) ? slowParts + 1 : 0;
+	if (slowParts >= (autoClockMhz ? 2 : 3) && next != autoClockMhz && next >= floorMhz && partsSinceChange >= holdParts) {
+		SetAutoClock(next);
+		holdParts = 0;
+		return;
+	}
+	if (autoClockMhz == 0)
+		return;
+	// Up a step for good: below 30 a game that counts pictures plays in slow motion. (Later than that it is
+	// more likely a loading screen or a film.)
+	lowParts = perSecond < 25.0 ? lowParts + 1 : 0;
+	if (lowParts >= 3) {
+		const int up = autoClockMhz == 166 ? 190 : autoClockMhz == 190 ? 222 : 0;
+		if (up || partsSinceChange < 12)
+			floorMhz = up ? up : 333;
+		goodMhz = up;
+		SetAutoClock(up);
+		return;
+	}
+	// A light scene: twice the pictures would fit.
+	idleParts = perSecond < 50.0 && busy > 0.0 && busy < 0.42 ? idleParts + 1 : 0;
+	if (idleParts >= 6) {
+		goodMhz = autoClockMhz;
+		SetAutoClock(0);
+		holdParts = 4;
+	}
 }
 
 // The CPU mhz can only be a multiple of the PLL divided by 511.
@@ -156,6 +244,9 @@ void __PowerInit() {
 	RealpllFreq = PowerPllMhzToHz(222);
 	RealbusFreq = PowerBusMhzToHz(111);
 	RealcpuFreq = PowerCpuMhzToHz(222, RealpllFreq);
+	autoClockMhz = 0;
+	slowParts = lowParts = idleParts = partsSinceChange = holdParts = goodMhz = floorMhz = 0;
+	__PowerNoteFlipReset();
 	PowerApplyClocks();
 }
 

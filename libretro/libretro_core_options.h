@@ -221,6 +221,16 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "disabled"
    },
    {
+      "ppsspp_auto_lower_cpu_clock",
+      "Lower CPU Clock When Too Slow",
+      NULL,
+      "Some games ask for the PSP's fast 333 MHz and then try for 60 pictures a second. When this device can't keep up, they get 222 MHz or less: a steady 30 at full speed instead of 35 to 45 with sound gaps. Goes back by itself in light scenes.",
+      NULL,
+      "system",
+      BOOL_OPTIONS,
+      "enabled"
+   },
+   {
       "ppsspp_memstick_inserted",
       "Memory Stick Inserted",
       NULL,

@@ -677,6 +677,10 @@ static void check_variables(CoreParameter &coreParam)
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
       g_Config.iLockedCPUSpeed = atoi(var.value);
 
+   var.key = "ppsspp_auto_lower_cpu_clock";
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+      g_Config.bAutoLowerClock = strcmp(var.value, "disabled") != 0;
+
    var.key = "ppsspp_cache_iso";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {

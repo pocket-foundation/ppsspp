@@ -360,6 +360,7 @@ public:
 
 	int iFrameSkip;
 	bool bAutoFrameSkip;
+	bool bAutoLowerClock = false;  // 222 MHz or less while a game that asks for more can't keep up. libretro only, not saved. See scePower.cpp.
 	int iGeThread = 0;  // 0 = off, 1 = when a game is slow, 2 = on. libretro only, not saved. See GeThread.h.
 
 	int iWindowX;
