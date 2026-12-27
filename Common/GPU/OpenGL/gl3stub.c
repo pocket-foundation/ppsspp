@@ -21,9 +21,19 @@
 #if defined(USING_GLES2)
 #if !PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(SWITCH)
 #include "EGL/egl.h"
+#include <dlfcn.h>
+
+/* EGL 1.4 drivers may return only extension functions from eglGetProcAddress. */
+static void *find_proc(const char *name) {
+    static void *gles;
+    void *p = (void*)eglGetProcAddress(name);
+    if (p) return p;
+    if (!gles) gles = dlopen("libGLESv2.so.2", RTLD_NOW | RTLD_LOCAL);
+    return gles ? dlsym(gles, name) : 0;
+}
 
 GLboolean gl3stubInit() {
-    #define FIND_PROC(s) s = (void*)eglGetProcAddress(#s)
+    #define FIND_PROC(s) s = find_proc(#s)
     FIND_PROC(glReadBuffer);
     FIND_PROC(glDrawRangeElements);
     FIND_PROC(glTexImage3D);
@@ -146,6 +156,9 @@ GLboolean gl3stubInit() {
 
     /* OES_copy_image, etc. */
     FIND_PROC(glCopyImageSubDataOES);
+    /* The same function under its other names: GLFeatures.cpp only looks for them on Android. */
+    if (!glCopyImageSubDataOES) glCopyImageSubDataOES = find_proc("glCopyImageSubDataEXT");
+    if (!glCopyImageSubDataOES) glCopyImageSubDataOES = find_proc("glCopyImageSubData");
 
     #undef FIND_PROC
 
