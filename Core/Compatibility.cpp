@@ -184,6 +184,7 @@ void Compatibility::CheckSettings(IniFile &iniFile, const std::string &gameID) {
 	CheckSetting(iniFile, gameID, "BlockTransferReadbackSmall", &flags_.BlockTransferReadbackSmall);
 	CheckSetting(iniFile, gameID, "SelfTextureCopyTracksDraws", &flags_.SelfTextureCopyTracksDraws);
 	CheckSetting(iniFile, gameID, "SelfTextureShareCopy", &flags_.SelfTextureShareCopy);
+	CheckSetting(iniFile, gameID, "BlockTransferLineAsRect", &flags_.BlockTransferLineAsRect);
 	// It can't tell where the copy is still good without this.
 	flags_.SelfTextureCopyTracksDraws |= flags_.SelfTextureShareCopy;
 	CheckSetting(iniFile, gameID, "SnapVertexXY", &flags_.SnapVertexXY);

@@ -2721,7 +2721,9 @@ bool FramebufferManagerCommon::FindTransferFramebuffer(u32 basePtr, int stride_p
 			// Grand Knights History occasionally copies with a mismatching stride but a full line at a time.
 			// That's why we multiply by height, not width - this copy is a rectangle with the wrong stride but a line with the correct one.
 			// Makes it hard to detect the wrong transfers in e.g. God of War.
-			if (w_pixels != stride_pixels || (byteStride * h != vfb_byteStride && byteStride * h != vfb_byteWidth)) {
+			// So that game has a flag: others copy small tables to VRAM that was a framebuffer before, and drawing
+			// each of them into it costs a render pass.
+			if (!PSP_CoreParameter().compat.flags().BlockTransferLineAsRect || w_pixels != stride_pixels || (byteStride * h != vfb_byteStride && byteStride * h != vfb_byteWidth)) {
 				if (destination) {
 					// However, some other games write cluts to framebuffers.
 					// Let's catch this and upload.  Otherwise reject the match.
