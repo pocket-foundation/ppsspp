@@ -19,6 +19,12 @@ void __CheatInit();
 void __CheatShutdown();
 void __CheatDoState(PointerWrap &p);
 
+struct CheatCode;
+// The cheats a frontend keeps for this game. They are used whether or not cheat files are enabled, and nothing is
+// written to the memory stick. Can be called from any thread and before the game has booted: they take effect the
+// next time the game's own thread looks after its cheats, within a second. An empty list takes them back.
+void SetFrontendCheats(std::vector<CheatCode> cheats);
+
 // Return whether cheats are enabled and in effect.
 bool CheatsInEffect();
 
@@ -103,6 +109,9 @@ public:
 	// Replaces the parsed cheats, for tests.
 	void SetCheats(const std::vector<CheatCode> &cheats) {
 		cheats_ = cheats;
+	}
+	void AddCheats(const std::vector<CheatCode> &cheats) {
+		cheats_.insert(cheats_.end(), cheats.begin(), cheats.end());
 	}
 	static u32 GetAddress(u32 value) {
 		// TODO: This comment is weird:

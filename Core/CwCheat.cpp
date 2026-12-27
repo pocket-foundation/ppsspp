@@ -2,6 +2,7 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
+#include <mutex>
 
 #include "Common/Data/Text/I18n.h"
 #include "Common/LogReporting.h"
@@ -39,6 +40,9 @@
 static int CheatEvent = -1;
 static CWCheatEngine *cheatEngine;
 static bool cheatsEnabled;
+static std::mutex frontendLock;
+static std::vector<CheatCode> frontendCheats;
+static bool frontendChanged;
 using namespace SceCtrl;
 
 void hleCheat(u64 userdata, int cyclesLate);
@@ -242,17 +246,45 @@ static void __CheatStop() {
 	cheatsEnabled = false;
 }
 
+void SetFrontendCheats(std::vector<CheatCode> cheats) {
+	std::lock_guard<std::mutex> guard(frontendLock);
+	frontendCheats = std::move(cheats);
+	frontendChanged = true;
+}
+
+static bool HasFrontendCheats() {
+	std::lock_guard<std::mutex> guard(frontendLock);
+	return !frontendCheats.empty();
+}
+
+static bool TakeFrontendChange() {
+	std::lock_guard<std::mutex> guard(frontendLock);
+	const bool changed = frontendChanged;
+	frontendChanged = false;
+	return changed;
+}
+
+// The game's cheat file, if those are enabled, and the frontend's own list after it.
+static void LoadCheats() {
+	if (g_Config.bEnableCheats)
+		cheatEngine->ParseCheats();
+	else
+		cheatEngine->SetCheats({});
+	std::lock_guard<std::mutex> guard(frontendLock);
+	cheatEngine->AddCheats(frontendCheats);
+}
+
 static void __CheatStart() {
 	__CheatStop();
 
 	cheatEngine = new CWCheatEngine(g_paramSFO.GetDiscID());
 	// This only generates ini files on boot, let's leave homebrew ini file for UI.
 	std::string realGameID = g_paramSFO.GetValueString("DISC_ID");
-	if (!realGameID.empty()) {
+	if (!realGameID.empty() && g_Config.bEnableCheats) {
 		cheatEngine->CreateCheatFile();
 	}
 
-	cheatEngine->ParseCheats();
+	LoadCheats();
 	g_Config.bReloadCheats = false;
 	cheatsEnabled = true;
 }
@@ -269,7 +301,7 @@ void __CheatInit() {
 	// Always register the event, want savestates to be compatible whether cheats on or off.
 	CheatEvent = CoreTiming::RegisterEvent("CheatEvent", &hleCheat);
 
-	if (g_Config.bEnableCheats) {
+	if (g_Config.bEnableCheats || HasFrontendCheats()) {
 		__CheatStart();
 	}
 
@@ -310,7 +342,7 @@ void __CheatDoState(PointerWrap &p) {
 }
 
 void hleCheat(u64 userdata, int cyclesLate) {
-	bool shouldBeEnabled = !Achievements::HardcoreModeActive() && g_Config.bEnableCheats;
+	bool shouldBeEnabled = !Achievements::HardcoreModeActive() && (g_Config.bEnableCheats || HasFrontendCheats());
 
 	if (cheatsEnabled != shouldBeEnabled) {
 		// Okay, let's move to the desired state, then.
@@ -328,8 +360,8 @@ void hleCheat(u64 userdata, int cyclesLate) {
 		return;
 	}
 
-	if (g_Config.bReloadCheats) {  // Checks if the "reload cheats" button has been pressed.
-		cheatEngine->ParseCheats();
+	if (TakeFrontendChange() || g_Config.bReloadCheats) {  // Checks if the "reload cheats" button has been pressed.
+		LoadCheats();
 		g_Config.bReloadCheats = false;
 	}
 	cheatEngine->Run();

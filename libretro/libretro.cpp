@@ -10,6 +10,8 @@
 #include <atomic>
 #include <vector>
 #include <cstdlib>
+#include <map>
+#include <string>
 #include <mutex>
 
 // Puts the exact compiler version in the build log, to see what libretro's buildbot runs. Clang reports
@@ -1638,6 +1640,9 @@ bool retro_load_game(const struct retro_game_info *game) {
       return false;
    }
 
+   // Not the last game's.
+   retro_cheat_reset();
+
    retro_check_backend();
 
    ctx       = LibretroGraphicsContext::CreateGraphicsContext();
@@ -2029,99 +2034,67 @@ size_t retro_get_memory_size(unsigned id)
 	return 0;
 }
 
+// The frontend's cheats by index. They stay in memory: no file is written, since a cheat file on the memory stick is
+// the user's own, and the game isn't known yet when a frontend sets its cheats right after retro_load_game().
+static std::map<unsigned, CheatCode> frontendCheats;
+
+static void ApplyFrontendCheats() {
+   std::vector<CheatCode> cheats;
+   for (const auto &it : frontendCheats)
+      cheats.push_back(it.second);
+   SetFrontendCheats(std::move(cheats));
+}
+
 void retro_cheat_reset(void) {
-   // Init Cheat Engine
-   CWCheatEngine cheatEngineObj(g_paramSFO.GetDiscID());
-   CWCheatEngine *cheatEngine = &cheatEngineObj;
-   Path file=cheatEngine->CheatFilename();
+   frontendCheats.clear();
+   ApplyFrontendCheats();
+}
 
-   // Output cheats to cheat file
-   FILE *outFile = File::OpenCFile(file, "wb");
-   if (outFile != nullptr) {
-      fprintf(outFile, "_S %s\n", g_paramSFO.GetDiscID().c_str());
-      fclose(outFile);
+// Pairs of hex numbers, with or without 0x, joined by anything that isn't a letter or a digit. "_L" in front of a pair
+// (or nothing) means a CwCheat line, "_M" a PSP Action Replay line. Other words are skipped.
+static CheatCode ParseFrontendCheat(const char *code) {
+   CheatCode cheat;
+   CheatLine line{};
+   bool half = false;
+   for (const char *p = code; *p;) {
+      if (!isalnum((unsigned char)*p) && *p != '_') {
+         ++p;
+         continue;
+      }
+      const char *end = p;
+      while (isalnum((unsigned char)*end) || *end == '_')
+         ++end;
+      const std::string word(p, end);
+      p = end;
+      if (word[0] == '_') {
+         half = false;
+         if (cheat.lines.empty())
+            cheat.format = word == "_M" ? CheatCodeFormat::PSPAR : CheatCodeFormat::CwCheat;
+         continue;
+      }
+      char *rest = nullptr;
+      const unsigned long value = strtoul(word.c_str(), &rest, 16);
+      if (*rest || word.size() > 10)
+         continue;
+      if (half) {
+         line.part2 = (uint32_t)value;
+         cheat.lines.push_back(line);
+      } else {
+         line.part1 = (uint32_t)value;
+      }
+      half = !half;
    }
-
-   g_Config.bReloadCheats = true;
-
-   // Parse and Run the Cheats
-   cheatEngine->ParseCheats();
-   if (cheatEngine->HasCheats()) {
-      cheatEngine->Run();
-   }
-
+   return cheat;
 }
 
 void retro_cheat_set(unsigned index, bool enabled, const char *code) {
-   // Initialize Cheat Engine
-   CWCheatEngine cheatEngineObj(g_paramSFO.GetDiscID());
-   CWCheatEngine *cheatEngine = &cheatEngineObj;
-   cheatEngine->CreateCheatFile();
-   Path file=cheatEngine->CheatFilename();
-
-   // Read cheats file
-   std::vector<std::string> cheats;
-   std::string cheat_content;
-   FILE *inFile = File::OpenCFile(file, "rb");
-   if (inFile != nullptr) {
-      std::array<uint8_t, 4096> buffer;
-      for (;;) {
-         size_t n = fread(buffer.data(), 1, buffer.size(), inFile);
-         cheat_content.append((const char *)buffer.data(), n);
-         if (n < buffer.size()) {
-            break;
-         }
-      }
-      fclose(inFile);
+   frontendCheats.erase(index);
+   if (enabled && code) {
+      CheatCode cheat = ParseFrontendCheat(code);
+      if (!cheat.lines.empty())
+         frontendCheats[index] = std::move(cheat);
    }
-   std::string existing_cheats=ReplaceAll(cheat_content, std::string("\n_C"), std::string("|"));
-   SplitString(existing_cheats, '|', cheats);
-
-   // Generate Cheat String
-   std::stringstream cheat("");
-   cheat << (enabled ? "1 " : "0 ") << index << std::endl;
-   std::string code_str(code);
-   std::vector<std::string> codes;
-   code_str=ReplaceAll(code_str, std::string(" "), std::string("+"));
-   SplitString(code_str, '+', codes);
-   int part=0;
-   for (int i=0; i < codes.size(); i++) {
-      if (codes[i].size() <= 2) {
-         // _L _M ..etc
-         // Assume _L
-      } else if (part == 0) {
-         cheat << "_L " << codes[i] << " ";
-         part++;
-      } else {
-         cheat << codes[i] << std::endl;
-         part=0;
-      }
-   }
-
-   // Add or Replace the Cheat
-   if (index + 1 < cheats.size()) {
-      cheats[index + 1]=cheat.str();
-   } else {
-      cheats.push_back(cheat.str());
-   }
-
-   // Output cheats to cheat file
-   FILE *outFile = File::OpenCFile(file, "wb");
-   if (outFile != nullptr) {
-      fprintf(outFile, "_S %s\n", g_paramSFO.GetDiscID().c_str());
-      for (const std::string &cheat : cheats) {
-         fprintf(outFile, "_C%s\n", cheat.c_str());
-      }
-      fclose(outFile);
-   }
-
-   g_Config.bReloadCheats = true;
-
-   // Parse and Run the Cheats
-   cheatEngine->ParseCheats();
-   if (cheatEngine->HasCheats()) {
-      cheatEngine->Run();
-   }
+   ApplyFrontendCheats();
 }
 
 int64_t System_GetPropertyInt(SystemProperty prop) {
