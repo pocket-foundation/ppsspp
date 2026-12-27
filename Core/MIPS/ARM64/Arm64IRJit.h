@@ -86,6 +86,7 @@ private:
 	// Writes "SCRATCH1 = pc, go to target" there and returns where.
 	const u8 *WriteColdJump(uint32_t pc, const u8 *target);
 	size_t BlockSpaceLeft() const;
+	void PrefetchCode();
 	void OverwriteExit(int srcOffset, int len, int block_num) override;
 
 	void CompIR_Arith(IRInst inst) override;
@@ -193,6 +194,7 @@ private:
 
 	int jitStartOffset_ = 0;
 	int coldOffset_ = COLD_START;
+	uintptr_t prefetchedFrom_ = 0;
 	static constexpr int COLD_START = NATIVE_CODE_SPACE_SIZE / 2;
 	int compilingBlockNum_ = -1;
 	// The block's instructions while compiling, for looking at the next one.

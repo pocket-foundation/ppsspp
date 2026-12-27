@@ -199,6 +199,7 @@ bool Arm64JitBackend::CompileBlock(int block_num, u32 startPC, const IRInst *ins
 		regs_.SetIRIndex(i);
 		compilingIndex_ = i;
 		addresses.push_back(GetCodePtr());
+		PrefetchCode();
 
 		CompileIRInst(inst);
 		if (skipNextInst_) {
@@ -307,6 +308,18 @@ void Arm64JitBackend::FlushPendingIcache() {
 		return;
 	FlushIcacheSections(pendingFlushStarts_, pendingFlushEnds_, numPendingFlushes_);
 	numPendingFlushes_ = 0;
+}
+
+// One frame of a big game runs through a megabyte of code or more, most of it once or twice, so it never stays in
+// the second level cache of a small CPU, which doesn't look ahead by itself. Blocks lie in the order they first
+// ran in, and mostly run in that order again: each line of code asks for the one half a kilobyte further on.
+void Arm64JitBackend::PrefetchCode() {
+	constexpr int DISTANCE = 512;
+	const uintptr_t line = (uintptr_t)GetCodePtr() / 64;
+	if (line != prefetchedFrom_) {
+		prefetchedFrom_ = line;
+		PRFMLiteral(PLDL2KEEP, DISTANCE);
+	}
 }
 
 size_t Arm64JitBackend::BlockSpaceLeft() const {

@@ -551,6 +551,8 @@ public:
 	void MRS(ARM64Reg Rt, PStateField field);
 
 	void HINT(SystemHint op);
+	// Address relative to this instruction, a multiple of 4 up to 1 MB away.
+	void PRFMLiteral(ARM64Reg op, int offset) { Write32(0xD8000000 | ((offset >> 2) & 0x7FFFF) << 5 | op); }
 	void CLREX();
 	void DSB(BarrierType type);
 	void DMB(BarrierType type);

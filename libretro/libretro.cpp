@@ -938,6 +938,9 @@ static void check_variables(CoreParameter &coreParam)
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
       g_Config.iGeThread = !strcmp(var.value, "disabled") ? 0 : !strcmp(var.value, "enabled") ? 2 : 1;
 
+   // Sound mixing takes 5 % of the time of the emulated CPU, which is the slowest part of heavy games.
+   g_Config.bSASMixingThread = cpu_info.num_cores > 2;
+
    var.key = "ppsspp_texture_mipmaps";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
       g_Config.bTexGenerateMipmaps = strcmp(var.value, "disabled") != 0;
