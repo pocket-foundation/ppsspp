@@ -32,6 +32,7 @@
 #include "Core/HDRemaster.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
 #include "Core/Util/AudioFormat.h"  // for clamp_u8
+#include "GPU/LateCopies.h"
 #include "GPU/Common/ShaderCommon.h"
 #include "GPU/Common/VertexReader.h"
 #include "GPU/GPUState.h"
@@ -218,7 +219,7 @@ bool IsValidIndexedDrawRange(u32 vertexAddr, u32 indexAddr, int count, u32 vertT
 		return true;
 	}
 	u16 lowerBound, upperBound;
-	GetIndexBounds(Memory::GetPointerUnchecked(indexAddr), count, vertType, &lowerBound, &upperBound);
+	GetIndexBounds(LateCopies::Read(indexAddr, count << indexShift), count, vertType, &lowerBound, &upperBound);
 	return Memory::IsValidRange(vertexAddr, (upperBound + 1) * vertexSize);
 }
 

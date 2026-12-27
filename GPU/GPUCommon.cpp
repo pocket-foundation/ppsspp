@@ -13,6 +13,7 @@
 #include "Common/Serialize/SerializeList.h"
 #include "Common/TimeUtil.h"
 #include "GPU/GeDisasm.h"
+#include "GPU/LateCopies.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/GPUState.h"
@@ -983,6 +984,7 @@ DLResult GPUCommon::ProcessDLQueue() {
 }
 
 DLResult GPUCommon::RunDLQueue(u64 startTicks) {
+	LateCopies::Scope madeAtTheEnd;
 	if (!resumingFromDebugBreak_) {
 		startingTicks = startTicks;
 		cyclesExecuted = 0;
@@ -1198,6 +1200,7 @@ void GPUCommon::Execute_Jump(u32 op, u32 diff) {
 		UpdateState(GPUSTATE_ERROR);
 		return;
 	}
+	LateCopies::FinishList(target);
 	UpdatePC(currentList->pc, target - 4);
 	currentList->pc = target - 4; // pc will be increased after we return, counteract that
 }
@@ -1208,6 +1211,7 @@ void GPUCommon::Execute_BJump(u32 op, u32 diff) {
 		const u32 target = gstate_c.getRelativeAddress(op & 0x00FFFFFC);
 		gpuStats.perFrame.numBBOXJumps++;
 		if (Memory::IsValidAddress(target)) {
+			LateCopies::FinishList(target);
 			UpdatePC(currentList->pc, target - 4);
 			currentList->pc = target - 4; // pc will be increased after we return, counteract that
 		} else {
@@ -1231,6 +1235,7 @@ void GPUCommon::Execute_Call(u32 op, u32 diff) {
 }
 
 void GPUCommon::DoExecuteCall(u32 target) {
+	LateCopies::FinishList(target);
 	// Local variable for better codegen
 	DisplayList *currentList = this->currentList;
 
@@ -1280,6 +1285,7 @@ void GPUCommon::Execute_Ret(u32 op, u32 diff) {
 		gstate_c.offsetAddr = stackEntry.offsetAddr;
 		// We always clear the top (uncached/etc.) bits
 		const u32 target = stackEntry.pc & 0x0FFFFFFF;
+		LateCopies::FinishList(target);
 		UpdatePC(currentList->pc, target - 4);
 		currentList->pc = target - 4;
 #ifdef _DEBUG
@@ -1292,6 +1298,7 @@ void GPUCommon::Execute_Ret(u32 op, u32 diff) {
 }
 
 void GPUCommon::Execute_End(u32 op, u32 diff) {
+	LateCopies::FinishAll();
 	if (flushOnParams_) {
 		drawEngineCommon_->SubmitQueuedDepth();
 		Flush();
@@ -1531,6 +1538,7 @@ void GPUCommon::Execute_BoundingBox(u32 op, u32 diff) {
 		currentList->bboxResult = true;
 		return;
 	}
+	LateCopies::FinishForDraw(gstate_c.vertexAddr, gstate_c.indexAddr);
 	const void *control_points = Memory::GetPointerUnchecked(gstate_c.vertexAddr);  // we checked the range above.
 
 	const void *inds = nullptr;
@@ -2485,14 +2493,22 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 			u32 dstLineStartAddr = dstBasePtr + (dstY * dstStride + dstX) * bpp;
 			u32 bytesToCopy = width * height * bpp;
 
-			const u8 *srcp = Memory::GetPointerOrException(srcLineStartAddr);
-			u8 *dstp = Memory::GetPointerWriteOrException(dstLineStartAddr);
-			memcpy(dstp, srcp, bytesToCopy);
+			if (bytesToCopy >= 256 && Memory::IsVRAMAddress(dstLineStartAddr) && !Memory::IsVRAMAddress(srcLineStartAddr) &&
+				useFastRunLoop_ && framebufferManager_ && !Memory::IsVRAMAddress(currentList->pc)) {
+				LateCopies::Add(dstLineStartAddr, srcLineStartAddr, bytesToCopy);
+			} else {
+				const u8 *srcp = Memory::GetPointerOrException(srcLineStartAddr);
+				u8 *dstp = Memory::GetPointerWriteOrException(dstLineStartAddr);
+				LateCopies::FinishRead(srcLineStartAddr, bytesToCopy);
+				LateCopies::FinishWrite(dstLineStartAddr, bytesToCopy);
+				memcpy(dstp, srcp, bytesToCopy);
+			}
 
 			if (MemBlockInfoDetailed(bytesToCopy)) {
 				NotifyMemInfoCopy(dst, src, bytesToCopy, "GPUBlockTransfer/");
 			}
 		} else if ((srcDstOverlap || srcWraps || dstWraps) && (srcValid || srcWraps) && (dstValid || dstWraps)) {
+			LateCopies::FinishAll();
 			// This path means we have either src/dst overlap, OR one or both of src and dst wrap.
 			// This should be uncommon so it's the slowest path.
 			u32 bytesToCopy = width * bpp;
@@ -2601,6 +2617,8 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 				}
 			}
 		} else if (srcValid && dstValid) {
+			LateCopies::FinishRead(src, srcSize);
+			LateCopies::FinishWrite(dst, dstSize);
 			u32 bytesToCopy = width * bpp;
 			bool notifyDetail = MemBlockInfoDetailed(bytesToCopy);
 			bool notifyAll = !notifyDetail && MemBlockInfoDetailed(srcSize, dstSize);
@@ -2657,6 +2675,7 @@ void GPUCommon::NotifyVideoCopy(u32 dest, u32 src, int size) {
 }
 
 bool GPUCommon::PerformMemoryCopy(u32 dest, u32 src, int size, GPUCopyFlag flags) {
+	LateCopies::FinishAll();
 	PROFILE_THIS_SCOPE("gpu_memcpy");
 	if (size == 0) {
 		_dbg_assert_msg_(false, "Zero-sized PerformMemoryCopy: %08x -> %08x, size %d (flag: %d)", src, dest, size, (int)flags);

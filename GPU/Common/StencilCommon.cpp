@@ -18,6 +18,7 @@
 #include "Common/GPU/Shader.h"
 #include "Common/GPU/ShaderWriter.h"
 #include "Core/ConfigValues.h"
+#include "GPU/LateCopies.h"
 #include "GPU/Common/StencilCommon.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
@@ -408,6 +409,7 @@ bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size,
 	if (!Memory::IsValidRange(addr, bufferBytes)) {
 		return false;
 	}
+	LateCopies::FinishRead(addr, bufferBytes);
 	const u8 *src = Memory::GetPointerOrException(addr);
 	if (!src)
 		return false;

@@ -179,6 +179,8 @@ set(GPU_SOURCES
 	GPU.h
 	GeThread.cpp
 	GeThread.h
+	LateCopies.cpp
+	LateCopies.h
 	GPUCommon.cpp
 	GPUCommon.h
 	GPUCommonHW.cpp

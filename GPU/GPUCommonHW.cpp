@@ -10,6 +10,7 @@
 #include "Core/Util/PPGeDraw.h"
 
 #include "GPU/GPUCommonHW.h"
+#include "GPU/LateCopies.h"
 #include "GPU/Common/SplineCommon.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/TextureCacheCommon.h"
@@ -876,6 +877,24 @@ static DrawnBounds ScissorBounds() {
 	return DrawnBounds{ gstate.getScissorX1(), gstate.getScissorY1(), gstate.getScissorX2() + 1, gstate.getScissorY2() + 1 };
 }
 
+// Where a draw's vertices and indices are, and up to which address the vertices go on in one piece.
+static u32 FindDrawData(u32 count, GEVertexType vertexType, int vertexSize, const void **verts, const void **inds) {
+	*inds = nullptr;
+	u32 numVerts = count;
+	if ((vertexType & GE_VTYPE_IDX_MASK) != GE_VTYPE_IDX_NONE) {
+		const int indexShift = ((vertexType & GE_VTYPE_IDX_MASK) >> GE_VTYPE_IDX_SHIFT) - 1;
+		*inds = LateCopies::Read(gstate_c.indexAddr, count << indexShift);
+		if (LateCopies::Waiting(gstate_c.vertexAddr)) {
+			u16 lowest, highest;
+			GetIndexBounds(*inds, count, vertexType, &lowest, &highest);
+			numVerts = highest + 1;
+		}
+	}
+	u32 room;
+	*verts = LateCopies::Read(gstate_c.vertexAddr, numVerts * vertexSize, &room);
+	return room > 0x7FFFFFFF ? 0xFFFFFFFF : gstate_c.vertexAddr + room;
+}
+
 void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	// This drives all drawing. All other state we just buffer up, then we apply it only
 	// when it's time to draw. As most PSP games set state redundantly ALL THE TIME, this is a huge optimization.
@@ -961,21 +980,17 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	framebufferManager_->RebuildStencilIfPending(vfb);
 	framebufferManager_->CheckMaskCopy(vfb);
 
-	const void *verts = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
-	const void *inds = nullptr;
-
 	const bool isTriangle = IsTrianglePrim(prim);
 
 	bool canExtend = isTriangle;
 	GEVertexType vertexType = (GEVertexType)gstate.vertType;
 	if ((vertexType & GE_VTYPE_IDX_MASK) != GE_VTYPE_IDX_NONE) {
-		u32 indexAddr = gstate_c.indexAddr;
+		const u32 indexAddr = gstate_c.indexAddr;
 		const int indexShift = ((vertexType & GE_VTYPE_IDX_MASK) >> GE_VTYPE_IDX_SHIFT) - 1;
 		if (!Memory::IsValidRange(indexAddr, count << indexShift)) {
 			ERROR_LOG(Log::G3D, "Bad index address %08x (%d)!", indexAddr, count);
 			return;
 		}
-		inds = Memory::GetPointerUnchecked(indexAddr);
 		canExtend = false;
 	}
 
@@ -984,6 +999,9 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 
 	uint32_t vertTypeID = GetVertTypeID(vertexType, gstate.getUVGenMode());
 	VertexDecoder *decoder = drawEngineCommon_->GetVertexDecoder(vertTypeID);
+
+	const void *verts, *inds;
+	u32 vertsEnd = FindDrawData(count, vertexType, decoder->VertexSize(), &verts, &inds);
 
 	// Nothing is mapped past the end of RAM or VRAM, so a draw running off the end would fault on the first read.
 	if (!IsValidDrawRange(gstate_c.vertexAddr, gstate_c.indexAddr, count, vertexType, decoder->VertexSize())) {
@@ -1139,7 +1157,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 				// are consecutive in memory. We also ignore culling here which is not ideal: the merged draws take
 				// the first one's flags, so one crossing a Z plane after one that doesn't isn't clipped on the CPU.
 				_dbg_assert_((vertexType & GE_VTYPE_IDX_MASK) == GE_VTYPE_IDX_NONE);
-				const int maxVerts = Memory::MaxSizeAtAddress(gstate_c.vertexAddr) / decoder->VertexSize();
+				const int maxVerts = std::min(Memory::MaxSizeAtAddress(gstate_c.vertexAddr), vertsEnd - gstate_c.vertexAddr) / decoder->VertexSize();
 				int commandsExecuted = drawEngineCommon_->ExtendNonIndexedPrim(src, stall, decoder, vertTypeID, clockwise, &bytesRead, isTriangle, flags, maxVerts);
 				if (!commandsExecuted) {
 					goto bail;
@@ -1150,15 +1168,12 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 				break;
 			}
 
-			verts = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
-			inds = nullptr;
 			if (!IsValidDrawRange(gstate_c.vertexAddr, gstate_c.indexAddr, count, vertexType, decoder->VertexSize())) {
 				// Bad index or vertex range, leave it to Execute_Prim.
 				goto bail;
 			}
-			if ((vertexType & GE_VTYPE_IDX_MASK) != GE_VTYPE_IDX_NONE) {
-				inds = Memory::GetPointerUnchecked(gstate_c.indexAddr);
-			} else {
+			vertsEnd = FindDrawData(count, vertexType, decoder->VertexSize(), &verts, &inds);
+			if ((vertexType & GE_VTYPE_IDX_MASK) == GE_VTYPE_IDX_NONE) {
 				// We can extend again after submitting a normal draw.
 				canExtend = isTriangle;
 			}
@@ -1282,6 +1297,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 		{
 			// A bone matrix probably. If not we bail.
 			const u32 target = gstate_c.getRelativeAddress(data & 0x00FFFFFC);
+			LateCopies::FinishList(target);
 			if (currentList->HardwareCallDepth() < 2 && Memory::IsValidRange(target, 13 * 4) &&
 				(Memory::ReadUnchecked_U32(target) >> 24) == GE_CMD_BONEMATRIXDATA &&
 				(Memory::ReadUnchecked_U32(target + 11 * 4) >> 24) == GE_CMD_BONEMATRIXDATA &&
@@ -1364,6 +1380,7 @@ void GPUCommonHW::Execute_Bezier(u32 op, u32 diff) {
 		return;
 	}
 
+	LateCopies::FinishForDraw(gstate_c.vertexAddr, gstate_c.indexAddr);
 	const void *control_points = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
 	const void *indices = NULL;
 	const u32 vertType = gstate.vertType;
@@ -1445,6 +1462,7 @@ void GPUCommonHW::Execute_Spline(u32 op, u32 diff) {
 		return;
 	}
 
+	LateCopies::FinishForDraw(gstate_c.vertexAddr, gstate_c.indexAddr);
 	const void *control_points = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
 	const void *indices = NULL;
 	const u32 vertType = gstate.vertType;

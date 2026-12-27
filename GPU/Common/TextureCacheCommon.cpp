@@ -36,6 +36,7 @@
 #include "Core/Debugger/MemBlockInfo.h"
 #include "Core/System.h"
 #include "Core/HW/Display.h"
+#include "GPU/LateCopies.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/TextureCacheCommon.h"
@@ -430,6 +431,7 @@ static u32 ComputeTextureHash(TextureReplacer &replacer, u32 addr, int bufw, int
 	// 512 pixels tall.  Hashing only maxSeenV rows misses those updates (#21980).
 	const u16 hashMaxSeenV = h == 512 && swizzled && format == GE_TFMT_CLUT4 ? 512 : entry->maxSeenV;
 	if (replacer.Enabled()) {
+		LateCopies::FinishAll();
 		return replacer.ComputeHash(addr, bufw, w, h, swizzled, format, hashMaxSeenV);
 	}
 
@@ -448,8 +450,6 @@ static u32 ComputeTextureHash(TextureReplacer &replacer, u32 addr, int bufw, int
 	} else {
 		sizeInRAM = (textureBitsPerPixel[format] * bufw * h) >> 3;
 	}
-	const u32 *checkp = (const u32 *)Memory::GetPointerOrException(addr);
-
 	// NOTE: I'm not sure we want to align-check the end, so can't use IsValidTextureAddress here.
 	// IsValidAddress on the end address alone isn't enough - the end can land in a different valid
 	// region than the start, e.g. a VRAM texture whose computed end reaches the base of RAM.
@@ -458,7 +458,7 @@ static u32 ComputeTextureHash(TextureReplacer &replacer, u32 addr, int bufw, int
 
 		// XXH3 is faster than StableQuickTexHash on ARM64 and doesn't collide the way it did (#8249).
 		// Texture replacement keeps its own hash setting above, so this doesn't affect texture packs.
-		return (u32)XXH3_64bits(checkp, sizeInRAM);
+		return (u32)XXH3_64bits(LateCopies::Read(addr, sizeInRAM), sizeInRAM);
 	} else {
 		return 0;
 	}
@@ -1721,12 +1721,13 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes, GPURecord::Record
 			memset((u8 *)clutBufRaw_ + bytes, 0x00, loadBytes - bytes);
 		}
 	} else {
+		const u8 *clutFrom = LateCopies::Read(clutAddr, bytes);
 		// Here we could check for clutRenderAddress_ != 0xFFFFFFFF and zero the CLUT or something,
 		// but choosing not to for now. Though the results of loading the CLUT from RAM here is
 		// almost certainly going to be bogus.
 #ifdef _M_SSE
 		if (bytes == loadBytes) {
-			const __m128i *source = (const __m128i *)Memory::GetPointerUnchecked(clutAddr);
+			const __m128i *source = (const __m128i *)clutFrom;
 			__m128i *dest = (__m128i *)clutBufRaw_;
 			int numBlocks = bytes / 32;
 			for (int i = 0; i < numBlocks; i++, source += 2, dest += 2) {
@@ -1736,14 +1737,14 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes, GPURecord::Record
 				_mm_store_si128(dest + 1, data2);
 			}
 		} else {
-			Memory::MemcpyUnchecked(clutBufRaw_, clutAddr, bytes);
+			memcpy(clutBufRaw_, clutFrom, bytes);
 			if (bytes < loadBytes) {
 				memset((u8 *)clutBufRaw_ + bytes, 0x00, loadBytes - bytes);
 			}
 		}
 #elif PPSSPP_ARCH(ARM_NEON)
 		if (bytes == loadBytes) {
-			const uint32_t *source = (const uint32_t *)Memory::GetPointerUnchecked(clutAddr);
+			const uint32_t *source = (const uint32_t *)clutFrom;
 			uint32_t *dest = (uint32_t *)clutBufRaw_;
 			int numBlocks = bytes / 32;
 			for (int i = 0; i < numBlocks; i++, source += 8, dest += 8) {
@@ -1753,13 +1754,13 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes, GPURecord::Record
 				vst1q_u32(dest + 4, data2);
 			}
 		} else {
-			Memory::MemcpyUnchecked(clutBufRaw_, clutAddr, bytes);
+			memcpy(clutBufRaw_, clutFrom, bytes);
 			if (bytes < loadBytes) {
 				memset((u8 *)clutBufRaw_ + bytes, 0x00, loadBytes - bytes);
 			}
 		}
 #else
-		Memory::MemcpyUnchecked(clutBufRaw_, clutAddr, bytes);
+		memcpy(clutBufRaw_, clutFrom, bytes);
 		if (bytes < loadBytes) {
 			memset((u8 *)clutBufRaw_ + bytes, 0x00, loadBytes - bytes);
 		}
@@ -2108,8 +2109,10 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 	u32 ppgeOffset = 0;
 	const bool isPPGE = IsPPGEAtlasFakeAddress(texaddr, &ppgeOffset);
 
-	const u8 *texptr = isPPGE ? (PPGeAtlasGetData() + ppgeOffset) : Memory::GetPointerOrException(texaddr);
 	const uint32_t byteSize = (textureBitsPerPixel[format] * bufw * h) / 8;
+	// Swizzled ones are read to the end of the last block, and the last row can be wider than the stride.
+	const uint32_t readSize = (uint32_t)(((uint64_t)textureBitsPerPixel[format] * std::max(bufw, w) * ((h + 7) & ~7)) / 8);
+	const u8 *texptr = isPPGE ? (PPGeAtlasGetData() + ppgeOffset) : LateCopies::Read(texaddr, readSize);
 	if (!isPPGE) {
 		WaitForDepthWrites(texaddr, byteSize);
 	}

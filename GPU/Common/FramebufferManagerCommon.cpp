@@ -34,6 +34,7 @@
 #include "Core/CoreParameter.h"
 #include "Core/Debugger/MemBlockInfo.h"
 #include "GPU/Common/DrawEngineCommon.h"
+#include "GPU/LateCopies.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/PresentationCommon.h"
 #include "GPU/Common/TextureCacheCommon.h"
@@ -766,6 +767,7 @@ void FramebufferManagerCommon::SetDepthFrameBuffer(bool isClearingDepth) {
 			const u32 validBytes = Memory::ClampValidSizeAt(zAddr, strideBytes * currentRenderVfb_->height);
 			if (rowBytes != 0 && validBytes >= rowBytes) {
 				const int rows = std::min((int)currentRenderVfb_->height, (int)((validBytes - rowBytes) / strideBytes) + 1);
+				LateCopies::FinishAll();
 				const u16 *src = (const u16 *)Memory::GetPointerUnchecked(zAddr);
 				DrawPixels(currentRenderVfb_, 0, 0, (const u8 *)src, GE_FORMAT_DEPTH16, currentRenderVfb_->z_stride, currentRenderVfb_->width, rows, RASTER_DEPTH, "Depth Upload");
 			}
@@ -1398,6 +1400,7 @@ void FramebufferManagerCommon::WriteRectFromMemory(u32 addr, int size, int strid
 	}
 
 	FlushBeforeCopy();
+	LateCopies::FinishAll();
 	DrawPixels(target, x, y, Memory::GetPointerUnchecked(addr), fmt, stride, w, h, RASTER_COLOR, "WriteRectFromMemory", true);
 	SetColorUpdated(target, gstate_c.skipDrawReason);
 	RebindFramebuffer("RebindFramebuffer - WriteRectFromMemory");
@@ -1428,6 +1431,7 @@ void FramebufferManagerCommon::UpdateFromMemory(u32 addr, int size) {
 					// TODO: This doesn't seem quite right anymore.
 					fmt = displayFormat_;
 				}
+				LateCopies::FinishAll();
 				DrawPixels(vfb, 0, 0, Memory::GetPointerUnchecked(addr), fmt, vfb->fb_stride, vfb->width, vfb->height, RASTER_COLOR, "UpdateFromMemory_DrawPixels");
 				SetColorUpdated(vfb, gstate_c.skipDrawReason);
 			} else {
@@ -2037,6 +2041,7 @@ void FramebufferManagerCommon::PrepareCopyDisplayToOutput(const DisplayLayoutCon
 		if (IsValidDisplayRange(fbaddr, displayStride_, displayFormat_)) {
 			// The game is displaying something directly from RAM. In GTA, it's decoded video.
 			// If successful, this effectively calls presentation_->NotifyPresent();
+			LateCopies::FinishAll();
 			if (!DrawFramebufferToOutput(config, Memory::GetPointerUnchecked(fbaddr), displayStride_, displayFormat_)) {
 				// No framebuffer to display! Clear to black.
 				presentation_->SourceBlank();
@@ -2620,6 +2625,7 @@ bool FramebufferManagerCommon::NotifyFramebufferCopy(u32 src, u32 dst, int size,
 		// TODO: Hot Shots Golf makes a lot of these during the "meter", to copy back the image to the screen, it copies line by line.
 		// We could collect these in a buffer and flush on the next draw, or something like that, to avoid that. The line copies cause
 		// awkward visual artefacts.
+		LateCopies::FinishAll();
 		const u8 *srcBase = Memory::GetPointerUnchecked(src);
 		GEBufferFormat srcFormat = channel == RASTER_DEPTH ? GE_FORMAT_DEPTH16 : dstBuffer->fb_format;
 		// TODO: srcStride here looks suspicious! Actually the whole calculation does...
@@ -2953,6 +2959,7 @@ void FramebufferManagerCommon::ApplyClearToMemory(int x1, int y1, int x2, int y2
 		return;
 	}
 
+	LateCopies::FinishAll();
 	u8 *addr = Memory::GetPointerWriteUnchecked(gstate.getFrameBufAddress());
 	const int bpp = BufferFormatBytesPerPixel(gstate_c.framebufFormat);
 
@@ -3238,6 +3245,7 @@ bool FramebufferManagerCommon::NotifyBlockTransferBefore(u32 dstBasePtr, int dst
 			WARN_LOG_ONCE(btud, Log::G3D, "Block transfer upload %08x -> %08x (%dx%d %d,%d bpp=%d %s)", srcBasePtr, dstBasePtr, width, height, dstX, dstY, bpp, RasterChannelToString(dstRect.channel));
 			FlushBeforeCopy();
 			const u32 srcStart = srcBasePtr + (srcX + srcY * srcStride) * bpp;
+			LateCopies::FinishAll();
 			const u8 *srcBase = Memory::GetPointerUnchecked(srcStart);
 			const int safeH = ClampCopyRows(srcStart, srcStride * bpp, dstRect.h, "BlockTransferUploadDepth");
 			if (safeH > 0)
@@ -3299,6 +3307,7 @@ void FramebufferManagerCommon::NotifyBlockTransferAfter(u32 dstBasePtr, int dstS
 		if ((isPrevDisplayBuffer || isDisplayBuffer) && IsValidDisplayRange(dstBasePtr, dstStride, displayFormat_)) {
 			FlushBeforeCopy();
 			// HACK
+			LateCopies::FinishAll();
 			DrawFramebufferToOutput(displayLayoutConfigCopy_, Memory::GetPointerUnchecked(dstBasePtr), dstStride, displayFormat_);
 			return;
 		}
@@ -3324,6 +3333,7 @@ void FramebufferManagerCommon::NotifyBlockTransferAfter(u32 dstBasePtr, int dstS
 			WARN_LOG_ONCE(btu, Log::G3D, "Block transfer upload %08x -> %08x (%dx%d %d,%d bpp=%d)", srcBasePtr, dstBasePtr, width, height, dstX, dstY, bpp);
 			FlushBeforeCopy();
 			const u32 srcStart = srcBasePtr + (srcX + srcY * srcStride) * bpp;
+			LateCopies::FinishAll();
 			const u8 *srcBase = Memory::GetPointerUnchecked(srcStart);
 
 			int dstBpp = BufferFormatBytesPerPixel(dstRect.vfb->fb_format);
@@ -3574,6 +3584,7 @@ bool FramebufferManagerCommon::GetFramebuffer(u32 fb_address, int fb_stride, GEB
 		if (!Memory::IsValidAddress(fb_address))
 			return false;
 		// If there's no vfb and we're drawing there, must be memory?
+		LateCopies::FinishAll();
 		buffer = GPUDebugBuffer(Memory::GetPointerWriteUnchecked(fb_address), fb_stride, 512, format);
 		buffer.SetScaleFactor(1);
 		return true;
@@ -3678,6 +3689,7 @@ bool FramebufferManagerCommon::GetDepthbuffer(u32 fb_address, int fb_stride, u32
 		if (!Memory::IsValidAddress(z_address))
 			return false;
 		// If there's no vfb and we're drawing there, must be memory?
+		LateCopies::FinishAll();
 		buffer = GPUDebugBuffer(Memory::GetPointerWriteUnchecked(z_address), z_stride, 512, GPU_DBG_FORMAT_16BIT);
 		buffer.SetScaleFactor(1);
 		return true;
@@ -3809,6 +3821,7 @@ void FramebufferManagerCommon::ReadbackFramebuffer(VirtualFramebuffer *vfb, int 
 			ERROR_LOG_REPORT(Log::G3D, "ReadbackFramebufferSync would write outside of memory, ignoring");
 			return;
 		}
+		LateCopies::FinishAll();
 		destPtr = Memory::GetPointerWriteUnchecked(fb_address + dstByteOffset);
 	}
 
@@ -3897,6 +3910,7 @@ bool FramebufferManagerCommon::ReadbackStencilToMemory(u32 addr, int size) {
 	}
 
 	// PSP stencil is the alpha byte, so that's all that changes.
+	LateCopies::FinishAll();
 	u8 *dest = Memory::GetPointerWriteUnchecked(vfb->fb_address + offset);
 	for (int row = 0; row < h; row++) {
 		const u8 *src = &stencil[row * scale * sw];
@@ -3988,6 +4002,7 @@ bool FramebufferManagerCommon::ReadFromShadow(VirtualFramebuffer *vfb, int x, in
 	if (!Memory::IsValidRange(vfb->fb_address + offset, size)) {
 		return false;
 	}
+	LateCopies::FinishAll();
 	u8 *dest = Memory::GetPointerWriteUnchecked(vfb->fb_address + offset);
 	const u8 *src = iter->second.data() + offset;
 	for (int row = 0; row < h; row++) {
@@ -4450,6 +4465,7 @@ static void ApplyKillzoneFramebufferSplit(FramebufferHeuristicParams *params, in
 		// Go deep, look at the vertices. Killzone-specific, of course.
 		margin = false;
 		if ((gstate.vertType & 0xFFFFFF) == 0x00800102) {  // through, u16, s16
+			LateCopies::FinishAll();
 			u16 *vdata = (u16 *)Memory::GetPointerUnchecked(gstate_c.vertexAddr);
 			int v0PosU = vdata[0];
 			int v0PosX = vdata[2];
