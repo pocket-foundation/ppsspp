@@ -161,6 +161,22 @@ public:
 	std::vector<Initializer> initialize_;
 
 	GLRProgramLocData *locData_;
+
+	// The values the uniforms have, for the render thread: most are set to what they are already, and each
+	// change makes the driver upload them all.
+	struct UniformValue { uint32_t v[4]; int count; };
+	static constexpr int MAX_KNOWN_UNIFORMS = 48;
+	UniformValue known_[MAX_KNOWN_UNIFORMS]{};
+	bool SetValue(int loc, const void *v, int count) {
+		if (loc >= MAX_KNOWN_UNIFORMS)
+			return true;
+		UniformValue &k = known_[loc];
+		if (k.count == count && !memcmp(k.v, v, count * sizeof(uint32_t)))
+			return false;
+		memcpy(k.v, v, count * sizeof(uint32_t));
+		k.count = count;
+		return true;
+	}
 	bool use_clip_distance[8]{};
 
 	struct UniformInfo {

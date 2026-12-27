@@ -75,6 +75,11 @@ void GLRenderManager::ThreadStart(Draw::DrawContext *draw) {
 			bufferStrategy_ = GLBufferStrategy::FRAME_UNMAP;
 			break;
 
+		// PowerVR GE8300 / 2023 driver: SUBDATA makes a copy of a buffer that is still in use, every frame.
+		case GPU_VENDOR_IMGTEC:
+			bufferStrategy_ = gl_extensions.IsGLES && gl_extensions.GLES3 ? GLBufferStrategy::FLUSH_UNMAP : GLBufferStrategy::SUBDATA;
+			break;
+
 		// Temporarily disabled because it doesn't work with task switching on Android.
 		// The mapped buffer seems to just be pulled out like a rug from under us, crashing
 		// as soon as any write happens, which can happen during shutdown since we write from the

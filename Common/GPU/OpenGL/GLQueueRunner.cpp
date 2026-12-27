@@ -1106,6 +1106,8 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 			}
 			if (loc >= 0) {
 				_dbg_assert_(c.uniform4.count >=1 && c.uniform4.count <=4);
+				if (!curProgram->SetValue(loc, c.uniform4.v, c.uniform4.count))
+					break;
 				switch (c.uniform4.count) {
 				case 1: glUniform1f(loc, c.uniform4.v[0]); break;
 				case 2: glUniform2fv(loc, 1, c.uniform4.v); break;
@@ -1125,6 +1127,8 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 			}
 			if (loc >= 0) {
 				_dbg_assert_(c.uniform4.count >=1 && c.uniform4.count <=4);
+				if (!curProgram->SetValue(loc, c.uniform4.v, c.uniform4.count))
+					break;
 				switch (c.uniform4.count) {
 				case 1: glUniform1uiv(loc, 1, (GLuint *)c.uniform4.v); break;
 				case 2: glUniform2uiv(loc, 1, (GLuint *)c.uniform4.v); break;
@@ -1144,6 +1148,8 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 			}
 			if (loc >= 0) {
 				_dbg_assert_(c.uniform4.count >=1 && c.uniform4.count <=4);
+				if (!curProgram->SetValue(loc, c.uniform4.v, c.uniform4.count))
+					break;
 				switch (c.uniform4.count) {
 				case 1: glUniform1iv(loc, 1, (GLint *)c.uniform4.v); break;
 				case 2: glUniform2iv(loc, 1, (GLint *)c.uniform4.v); break;
