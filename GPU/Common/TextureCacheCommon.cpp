@@ -2823,7 +2823,7 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 
 		draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
 	} else {
-		framebufferManager_->RebindFramebuffer("ApplyTextureFramebuffer");
+		framebufferManager_->RebindFramebuffer("ApplyTextureFramebuffer", false);
 		framebufferManager_->BindFramebufferAsColorTexture(0, framebuffer, BINDFBCOLOR_MAY_COPY_WITH_UV | BINDFBCOLOR_APPLY_TEX_OFFSET, Draw::ALL_LAYERS);
 		BoundFramebufferTexture();
 

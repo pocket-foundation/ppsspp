@@ -372,7 +372,8 @@ public:
 	}
 	void SetDepthFrameBuffer(bool isClearingDepth);
 
-	void RebindFramebuffer(const char *tag);
+	// hasDrawn: something may have drawn since the last draw of the game, to this framebuffer or another.
+	void RebindFramebuffer(const char *tag, bool hasDrawn = true);
 	std::vector<const VirtualFramebuffer *> GetFramebufferList() const;
 
 	void PrepareCopyDisplayToOutput(const DisplayLayoutConfig &config, bool reallyDirty);
@@ -584,6 +585,15 @@ public:
 	// The target hasn't changed, but texturing from it should see the latest drawing. With SelfTextureShareCopy,
 	// we know where that is, so the copy can still be used for the rest.
 	void NotifyTexFlush();
+	// Every draw has to be noted, with nullptr if it's not known where it goes. In pixels of the framebuffer.
+	void NoteDraw(const DrawnBounds *bounds) {
+		if (!bounds)
+			selfPassKnown_ = false;
+		else if (selfPassKnown_)
+			selfPassDrawn_.Add(*bounds);
+	}
+	bool WantsDrawBounds() const { return selfPassKnown_; }
+
 	bool HasSelfTextureCopy() const {
 		return currentFramebufferCopy_ != nullptr;
 	}
@@ -730,6 +740,9 @@ protected:
 	std::vector<DecimatedFramebuffer> recentlyDecimated_;
 
 	Draw::Framebuffer *currentFramebufferCopy_ = nullptr;
+	// Where the current render pass has drawn, if it's one that reads its own framebuffer and all of it is known.
+	DrawnBounds selfPassDrawn_;
+	bool selfPassKnown_ = false;
 	// There's been a TEXFLUSH since currentFramebufferCopy_ was taken. See NotifyTexFlush.
 	bool selfTextureCopyFlushed_ = false;
 	// A draw with a write mask only reads the bits the mask keeps, and doesn't change them. So while the same

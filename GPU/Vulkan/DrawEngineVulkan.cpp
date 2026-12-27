@@ -597,6 +597,7 @@ void DrawEngineVulkan::Flush() {
 	ResetAfterDrawInline();
 
 	framebufferManager_->SetColorUpdated(gstate_c.skipDrawReason);
+	framebufferManager_->NoteDraw(nullptr);
 
 	gpuCommon_->NotifyFlush();
 }

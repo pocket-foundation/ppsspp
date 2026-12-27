@@ -1621,9 +1621,18 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 
 		if (draw_->GetDeviceCaps().renderTargetTextureSupported &&
 			!PSP_CoreParameter().compat.flags().SelfTextureCopyTracksDraws && !PSP_CoreParameter().compat.flags().SelfTextureShareCopy) {
-			// A new pass costs less than the copy, which needs two.
-			draw_->SplitRenderPass();
-			RebindFramebuffer("SelfTexture");
+			// A new pass costs less than the copy, which needs two. And the pass before can go on if it didn't draw
+			// where this reads: the steps of a blur often come in pairs.
+			int x, y, w, h;
+			const bool knownRead = SelfTextureReadRect(framebuffer, flags, &x, &y, &w, &h) &&
+				gstate_c.vertBounds.maxU <= gstate.getTextureWidth(0) && gstate_c.vertBounds.maxV <= gstate.getTextureHeight(0);
+			const DrawnBounds readRect{ x, y, x + w, y + h };
+			if (!selfPassKnown_ || !knownRead || readRect.Intersects(selfPassDrawn_)) {
+				draw_->SplitRenderPass();
+				RebindFramebuffer("SelfTexture");
+				selfPassDrawn_.Clear();
+				selfPassKnown_ = true;
+			}
 			draw_->BindFramebufferAsTexture(framebuffer->fbo, stage, Draw::Aspect::COLOR_BIT, layer);
 			gpuStats.perFrame.numCopiesForSelfTex++;
 			return true;
@@ -4046,7 +4055,9 @@ void FramebufferManagerCommon::DownloadFramebufferForClut(u32 fb_address, u32 lo
 	}
 }
 
-void FramebufferManagerCommon::RebindFramebuffer(const char *tag) {
+void FramebufferManagerCommon::RebindFramebuffer(const char *tag, bool hasDrawn) {
+	if (hasDrawn)
+		selfPassKnown_ = false;
 	draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
 	// Needed for D3D11 to run validation clean. I don't think it's actually an issue.
 	// textureCache_->ForgetLastTexture();

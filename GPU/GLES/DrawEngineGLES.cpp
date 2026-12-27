@@ -229,6 +229,29 @@ void DrawEngineGLES::Invalidate(InvalidationCallbackFlags flags) {
 	}
 }
 
+// Where a 2D draw goes in the framebuffer.
+static bool ThroughDrawBounds(const TransformedVertex *verts, int count, DrawnBounds *bounds) {
+	if (count <= 0)
+		return false;
+	float x1 = verts[0].x, y1 = verts[0].y, x2 = x1, y2 = y1;
+	for (int i = 1; i < count; i++) {
+		x1 = std::min(x1, verts[i].x);
+		y1 = std::min(y1, verts[i].y);
+		x2 = std::max(x2, verts[i].x);
+		y2 = std::max(y2, verts[i].y);
+	}
+	// Out of these also if not a number.
+	if (!(x1 >= -4096.0f && y1 >= -4096.0f && x2 <= 4096.0f && y2 <= 4096.0f))
+		return false;
+	x1 = std::max(x1, (float)gstate.getScissorX1());
+	y1 = std::max(y1, (float)gstate.getScissorY1());
+	x2 = std::min(x2, (float)gstate.getScissorX2() + 1.0f);
+	y2 = std::min(y2, (float)gstate.getScissorY2() + 1.0f);
+	*bounds = DrawnBounds{ (int)floorf(x1) + gstate_c.curRTOffsetX, (int)floorf(y1) + gstate_c.curRTOffsetY,
+		(int)ceilf(x2) + gstate_c.curRTOffsetX, (int)ceilf(y2) + gstate_c.curRTOffsetY };
+	return true;
+}
+
 void DrawEngineGLES::Flush() {
 	if (!numDrawVerts_) {
 		return;
@@ -384,6 +407,7 @@ void DrawEngineGLES::Flush() {
 				inputLayout, vertexBuffer, vertexBufferOffset,
 				glprim[prim], 0, vertexCount, cpuLitBuffer, cpuLitOffset);
 		}
+		framebufferManager_->NoteDraw(nullptr);
 		if (useDepthRaster_) {
 			DepthRasterSubmitHW(prim, vertexCount, cpuClip);
 		}
@@ -468,7 +492,13 @@ void DrawEngineGLES::Flush() {
 				softwareInputLayout_, vertexBuffer, vertexBufferOffset, indexBuffer, indexBufferOffset,
 				glprim[prim], result.drawIndexCount, GL_UNSIGNED_SHORT, 1, result.drawVertexCount - 1);
 			gpuStats.perFrame.numVertsDrawn += result.drawIndexCount;
+			if (framebufferManager_->WantsDrawBounds()) {
+				DrawnBounds bounds;
+				const bool known = gstate.isModeThrough() && ThroughDrawBounds(result.drawBuffer, result.drawVertexCount, &bounds);
+				framebufferManager_->NoteDraw(known ? &bounds : nullptr);
+			}
 		} else if (action == SW_CLEAR) {
+			framebufferManager_->NoteDraw(nullptr);
 			u32 clearColor = result.color;
 			float clearDepth = result.depth;
 
